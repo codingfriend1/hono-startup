@@ -1,5 +1,4 @@
-import { table, id, text, timestamps, index } from '../db/columns.js'
-import { user } from '../auth/user.table.js'
+import { table, id, text, timestamps, index, user } from '../db.js'
 
 export const note = table(
   'note',

@@ -1,37 +1,24 @@
 /**
- * One-time project setup. Picks the database, names the project, and creates .dev.vars.
+ * One-time project setup: names the project, picks the database, and creates .dev.vars.
  * Removes itself when done.
  *
  *   npm run setup
  *   npm run setup -- --db neon --name my-api
  */
 import { execSync } from 'node:child_process'
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({ options: { db: { type: 'string' }, name: { type: 'string' } } })
 const prompt = createInterface({ input: process.stdin, output: process.stdout })
+const ask = async (/** @type {string} */ question, /** @type {string} */ fallback) =>
+  (await prompt.question(`${question} (${fallback}): `)).trim().toLowerCase() || fallback
 
-const name =
-  values.name ||
-  (await prompt.question('Project name (my-api): '))
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '-') ||
-  'my-api'
-const db =
-  values.db ||
-  (await prompt.question('Database: d1 (SQLite) or neon (Postgres)? (d1): '))
-    .trim()
-    .toLowerCase() ||
-  'd1'
+const name = (values.name ?? (await ask('Project name', 'my-api'))).replace(/[^a-z0-9-]/g, '-')
+const db = values.db ?? (await ask('Database: d1 (SQLite) or neon (Postgres)?', 'd1'))
 prompt.close()
-
-if (!['d1', 'neon'].includes(db)) {
-  console.error(`Unknown database "${db}". Use d1 or neon.`)
-  process.exit(1)
-}
+if (!['d1', 'neon'].includes(db)) throw new Error(`Unknown database "${db}". Use d1 or neon.`)
 
 /** @param {string} command */
 const run = (command) => execSync(command, { stdio: 'inherit' })
@@ -47,7 +34,7 @@ edit('wrangler.jsonc', (text) => {
   if (db === 'neon') {
     text = text.replace(
       /\/\/ database:start[\s\S]*\/\/ database:end\n/,
-      `// Hyperdrive config for your Neon database: wrangler hyperdrive create ${name} --connection-string="postgres://..."
+      `// wrangler hyperdrive create ${name} --connection-string="postgres://..."
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
@@ -63,7 +50,16 @@ edit('wrangler.jsonc', (text) => {
 })
 
 if (db === 'neon') {
-  cpSync('setup/neon', '.', { recursive: true })
+  edit('src/db.js', (text) => text.replace('hono-kit/d1', 'hono-kit/neon'))
+  edit('test/setup.js', (text) => text.replace('hono-kit/d1/test', 'hono-kit/neon/test'))
+  edit('drizzle.config.js', (text) =>
+    text
+      .replace("dialect: 'sqlite'", "dialect: 'postgresql'")
+      .replace(
+        "out: './drizzle',",
+        "out: './drizzle',\n  // Neon's direct (unpooled) connection string, for migrations.\n  dbCredentials: { url: process.env.DATABASE_URL ?? '' },",
+      ),
+  )
   delete pkg.scripts['db:migrate:local']
   delete pkg.scripts['db:migrate:remote']
   pkg.scripts['db:migrate'] = 'drizzle-kit migrate'
@@ -72,7 +68,7 @@ writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`)
 
 if (db === 'neon') {
   run('npm install pg')
-  run('npm install --save-dev @electric-sql/pglite @types/pg')
+  run('npm install --save-dev @electric-sql/pglite')
   rmSync('drizzle', { recursive: true, force: true })
   run('npx drizzle-kit generate --name init')
 }
@@ -88,7 +84,6 @@ if (!existsSync('.dev.vars')) {
   )
 }
 
-rmSync('setup', { recursive: true, force: true })
 rmSync('scripts/setup.js')
 if (readdirSync('scripts').length === 0) rmSync('scripts', { recursive: true })
 run('npx wrangler types --strict-vars=false')
