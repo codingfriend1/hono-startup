@@ -1,5 +1,5 @@
 /**
- * Sign-in with Better Auth: email one-time codes, passkeys, roles, Turnstile, and
+ * Sign-in with Better Auth: email codes, magic links, passkeys, roles, Turnstile, and
  * database-backed rate limits. Change anything here; options are documented at
  * https://www.better-auth.com/docs/reference/options
  */
@@ -7,6 +7,7 @@ import { betterAuth } from 'better-auth'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
+import { magicLink } from 'better-auth/plugins/magic-link'
 import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
 import { authDatabase, defineConfig, sendEmail } from '@codingfriend1/hono-kit'
@@ -30,10 +31,14 @@ export function createAuth(c) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
   }
 
+  /** @param {string} to @param {{ subject: string, text: string }} message */
+  const send = (to, message) =>
+    sendEmail(c.env, { to, ...message }, { from: EMAIL_FROM, name: APP_NAME })
+
   return betterAuth({
     appName: APP_NAME,
     baseURL: APP_URL,
-    basePath: '/auth', // where index.js mounts auth.routes()
+    basePath: '/api/auth', // where index.js mounts auth.routes()
     secret: BETTER_AUTH_SECRET,
     trustedOrigins: ALLOWED_ORIGINS,
     database: authDatabase(c), // Drizzle on c.var.db, for D1 or Neon
@@ -41,30 +46,37 @@ export function createAuth(c) {
     // Cloudflare puts the client's real IP in this header.
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     plugins: [
+      // A 6-digit code by email. Good for mobile apps and any device.
       emailOTP({
         expiresIn: 300,
         sendVerificationOTP: ({ email, otp }) =>
-          sendEmail(
-            c.env,
-            {
-              to: email,
-              subject: `Your ${APP_NAME} sign-in code`,
-              text: `Your sign-in code is ${otp}\n\nIt expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
-            },
-            { from: EMAIL_FROM, name: APP_NAME },
-          ),
+          send(email, {
+            subject: `Your ${APP_NAME} sign-in code`,
+            text: `Your sign-in code is ${otp}\n\nIt expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
+          }),
+      }),
+      // A one-click link by email. The link signs in, then redirects to the
+      // callbackURL the frontend passed, which must be in ALLOWED_ORIGINS.
+      magicLink({
+        expiresIn: 300,
+        storeToken: 'hashed',
+        sendMagicLink: ({ email, url }) =>
+          send(email, {
+            subject: `Sign in to ${APP_NAME}`,
+            text: `Sign in to ${APP_NAME}:\n\n${url}\n\nThe link expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
+          }),
       }),
       // Roles, bans, and impersonation. Protect routes with requireAuth('admin').
       admin({ adminRoles: ['admin'], defaultRole: 'user' }),
       // Set rpID to your root domain to share passkeys across subdomains.
       passkey({ rpID: new URL(APP_URL).hostname, rpName: APP_NAME, origin: ALLOWED_ORIGINS }),
-      // Bot check on the form that emails a code.
+      // Bot check on the forms that send email.
       ...(TURNSTILE_SECRET_KEY
         ? [
             captcha({
               provider: 'cloudflare-turnstile',
               secretKey: TURNSTILE_SECRET_KEY,
-              endpoints: ['/email-otp/send-verification-otp'],
+              endpoints: ['/email-otp/send-verification-otp', '/sign-in/magic-link'],
             }),
           ]
         : []),

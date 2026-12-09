@@ -20,7 +20,7 @@ app.use('/notes/*', rateLimit())
 
 export const routes = app
   .route('/', health())
-  .route('/auth', auth.routes())
+  .route('/api/auth', auth.routes())
   .route('/notes', notes)
 
 app.doc31('/openapi.json', ...)
@@ -35,7 +35,7 @@ Add your own middleware and routes anywhere, the same way the [Hono docs](https:
 Out of the box:
 
 - **One error format.** Every error is [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html), including validation errors, auth errors, 404s, and crashes.
-- **Passwordless auth** with [Better Auth](https://better-auth.com): email codes, passkeys, roles, Turnstile, and rate limits.
+- **Passwordless auth** with [Better Auth](https://better-auth.com) at `/api/auth`: email codes, magic links, passkeys, roles, Turnstile, and rate limits.
 - **Your choice of database**: Cloudflare D1 (SQLite) or Neon (Postgres through Hyperdrive), with [Drizzle ORM](https://orm.drizzle.team).
 - **CRUD in one call**: validated, documented, paginated routes from a table, scoped to the signed-in user.
 - **OpenAPI docs** at `/docs`, generated from your routes.
@@ -56,7 +56,7 @@ npm run db:migrate:local   # D1. For Neon, follow the steps setup prints.
 npm run dev
 ```
 
-Open http://localhost:8787/docs. Sign-in codes print in the terminal instead of being emailed.
+Open http://localhost:8787/docs. Sign-in emails (codes and magic links) print in the terminal instead of being sent.
 
 ## Project structure
 
@@ -86,7 +86,7 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 ## Auth
 
-`src/auth.js` is the whole Better Auth configuration, in plain view: email sign-in codes, passkeys, roles and bans (admin plugin), Turnstile on the code form, and rate limits stored in the database. Change or add any [Better Auth option or plugin](https://www.better-auth.com/docs/reference/options) there. The kit only supplies `authDatabase(c)` (Drizzle on the request's database, for D1 or Neon), `sendEmail()`, and `auth.routes()`, which turns Better Auth's errors into Problem Details. Plugins that need their own tables, such as two-factor, need those tables added next to your features.
+`src/auth.js` is the whole Better Auth configuration, in plain view: email sign-in codes, magic links, passkeys, roles and bans (admin plugin), Turnstile on the forms that send email, and rate limits stored in the database. Change or add any [Better Auth option or plugin](https://www.better-auth.com/docs/reference/options) there. The kit only supplies `authDatabase(c)` (Drizzle on the request's database, for D1 or Neon), `sendEmail()`, and `auth.routes()`, which turns Better Auth's errors into Problem Details. Plugins that need their own tables, such as two-factor, need those tables added next to your features.
 
 ## Errors
 
@@ -124,20 +124,35 @@ if (response.ok) {
 }
 ```
 
-For sign-in, use Better Auth's client (`better-auth/client`) with `basePath: '/auth'`.
+For sign-in, use Better Auth's client with the plugins you enabled:
+
+```js
+import { createAuthClient } from 'better-auth/client'
+import { emailOTPClient, magicLinkClient } from 'better-auth/client/plugins'
+
+const auth = createAuthClient({
+  baseURL: 'https://api.example.com',
+  basePath: '/api/auth',
+  plugins: [emailOTPClient(), magicLinkClient()],
+})
+
+await auth.signIn.magicLink({ email, callbackURL: 'https://app.example.com/home' })
+```
+
+The `callbackURL` must be on one of the `ALLOWED_ORIGINS`.
 
 ## Configuration
 
-| Name                   | Where            | Purpose                                                |
-| ---------------------- | ---------------- | ------------------------------------------------------ |
-| `APP_NAME`             | `wrangler.jsonc` | Shown in emails, passkey prompts, and docs             |
-| `APP_URL`              | `wrangler.jsonc` | Public URL of this API                                 |
-| `ALLOWED_ORIGINS`      | `wrangler.jsonc` | Comma-separated frontend origins for CORS and auth     |
-| `EMAIL_FROM`           | `wrangler.jsonc` | Sender address on a domain onboarded to Email Service  |
-| `ENVIRONMENT`          | `wrangler.jsonc` | `development`, `test`, or `production`                 |
-| `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`          |
-| `BETTER_AUTH_SECRET`   | secret           | At least 32 random characters                          |
-| `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the sign-in code form |
+| Name                   | Where            | Purpose                                                            |
+| ---------------------- | ---------------- | ------------------------------------------------------------------ |
+| `APP_NAME`             | `wrangler.jsonc` | Shown in emails, passkey prompts, and docs                         |
+| `APP_URL`              | `wrangler.jsonc` | Public URL of this API                                             |
+| `ALLOWED_ORIGINS`      | `wrangler.jsonc` | Comma-separated frontend origins for CORS and auth                 |
+| `EMAIL_FROM`           | `wrangler.jsonc` | Sender address on a domain onboarded to Email Service              |
+| `ENVIRONMENT`          | `wrangler.jsonc` | `development`, `test`, or `production`                             |
+| `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`                      |
+| `BETTER_AUTH_SECRET`   | secret           | At least 32 random characters                                      |
+| `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the forms that send sign-in email |
 
 Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, use `app.use(config({ STRIPE_KEY: z.string() }))`. After changing `wrangler.jsonc`, run `npm run types`.
 

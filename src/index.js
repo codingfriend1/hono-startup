@@ -31,7 +31,10 @@ app.use(auth(createAuth)) // your Better Auth setup in auth.js
 app.use('/notes/*', rateLimit())
 
 // Chained so the `hc` client gets each route's types.
-export const routes = app.route('/', health()).route('/auth', auth.routes()).route('/notes', notes)
+export const routes = app
+  .route('/', health())
+  .route('/api/auth', auth.routes())
+  .route('/notes', notes)
 
 app.doc31('/openapi.json', (c) => ({
   openapi: '3.1.0',
