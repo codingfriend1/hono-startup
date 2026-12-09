@@ -32,8 +32,12 @@ export function createAuth(c) {
   }
 
   /** @param {string} to @param {{ subject: string, text: string }} message */
-  const send = (to, message) =>
-    sendEmail(c.env, { to, ...message }, { from: EMAIL_FROM, name: APP_NAME })
+  const send = (to, message) => {
+    // In development, print sign-in emails so codes and links show in the terminal.
+    if (ENVIRONMENT === 'development')
+      console.log(`\n📧 ${to}: ${message.subject}\n\n${message.text}\n`)
+    return sendEmail(c.env, { to, ...message }, { from: EMAIL_FROM, name: APP_NAME })
+  }
 
   return betterAuth({
     appName: APP_NAME,
