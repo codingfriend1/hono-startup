@@ -1,16 +1,48 @@
-import { createApp, passwordless } from '@codingfriend1/hono-kit'
-import { database } from './db.js'
-import { notesRoutes } from './notes/notes.routes.js'
+import { requestId } from 'hono/request-id'
+import { secureHeaders } from 'hono/secure-headers'
+import {
+  createRouter,
+  config,
+  logger,
+  cors,
+  bodyLimit,
+  database,
+  auth,
+  rateLimit,
+  health,
+  apiReference,
+  onError,
+  notFound,
+} from '@codingfriend1/hono-kit'
+import { createAuth } from './auth.js'
+import { adapter } from './db.js'
+import { notes } from './notes/notes.routes.js'
 
-const app = createApp({
-  db: database(),
-  auth: passwordless(),
-  routes: {
-    '/notes': notesRoutes,
-  },
-})
+const app = createRouter()
+
+app.use(requestId())
+app.use(config()) // validates the env into c.var.config; add fields like { STRIPE_KEY: z.string() }
+app.use(logger())
+app.use(secureHeaders())
+app.use(cors())
+app.use(bodyLimit())
+app.use(database(adapter()))
+app.use(auth(createAuth)) // your Better Auth setup in auth.js
+app.use('/notes/*', rateLimit())
+
+// Chained so the `hc` client gets each route's types.
+export const routes = app.route('/', health()).route('/auth', auth.routes()).route('/notes', notes)
+
+app.doc31('/openapi.json', (c) => ({
+  openapi: '3.1.0',
+  info: { title: c.var.config.APP_NAME, version: '1.0.0' },
+}))
+app.get('/docs', apiReference())
+
+app.onError(onError())
+app.notFound(notFound())
 
 export default app
 
 /** Route types for the `hc` client. */
-/** @typedef {typeof app} AppType */
+/** @typedef {typeof routes} AppType */

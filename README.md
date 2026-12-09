@@ -2,16 +2,35 @@
 
 A production-ready API starter for [Cloudflare Workers](https://developers.cloudflare.com/workers/), built with [Hono](https://hono.dev) in plain JavaScript. The parts come from [hono-kit](https://github.com/codingfriend1/hono-kit), so this repo holds only configuration and your features.
 
+It reads like the Hono docs, because every part is ordinary Hono middleware or a router:
+
 ```js
 // src/index.js
-const app = createApp({
-  db: database(),
-  auth: passwordless(),
-  routes: {
-    '/notes': notesRoutes,
-  },
-})
+const app = createRouter()
+
+app.use(requestId())
+app.use(config()) // validates the env into c.var.config
+app.use(logger())
+app.use(secureHeaders())
+app.use(cors())
+app.use(bodyLimit())
+app.use(database(adapter())) // D1 or Neon, picked at setup
+app.use(auth(createAuth)) // your Better Auth setup in src/auth.js
+app.use('/notes/*', rateLimit())
+
+export const routes = app
+  .route('/', health())
+  .route('/auth', auth.routes())
+  .route('/notes', notes)
+
+app.doc31('/openapi.json', ...)
+app.get('/docs', apiReference())
+
+app.onError(onError())
+app.notFound(notFound())
 ```
+
+Add your own middleware and routes anywhere, the same way the [Hono docs](https://hono.dev/docs/) show.
 
 Out of the box:
 
@@ -43,7 +62,8 @@ Open http://localhost:8787/docs. Sign-in codes print in the terminal instead of 
 
 ```
 src/
-  index.js              The app: database, auth, and routes
+  index.js              The app: middleware, routes, docs, and error handling
+  auth.js               Better Auth configuration
   db.js                 Column helpers, auth tables, and the database adapter (one line)
   notes/                Example feature
     note.table.js       Drizzle table
@@ -59,10 +79,14 @@ wrangler.jsonc          Cloudflare settings and bindings
 1. Create a folder in `src`, such as `src/projects`.
 2. Add a table in `project.table.js`, using the helpers from `../db.js`.
 3. Add routes in `projects.routes.js`. For standard routes, use `crud(project, { ownedBy: 'userId' })`. For anything custom, use `createRouter()` and `createRoute()` (see the [hono-kit README](https://github.com/codingfriend1/hono-kit#crudtable-options)).
-4. Mount the routes in `src/index.js`.
+4. Mount the routes in `src/index.js` with `.route('/projects', projects)` in the `routes` chain.
 5. Generate and apply a migration: `npm run db:generate`, then `npm run db:migrate:local`.
 
-Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['admin']` to `crud()`.
+Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['admin']` to `crud()`. Keep route chains free of `.use()`: in Hono 5, chaining after `.use()` drops the route types the client needs.
+
+## Auth
+
+`src/auth.js` is the whole Better Auth configuration, in plain view: email sign-in codes, passkeys, roles and bans (admin plugin), Turnstile on the code form, and rate limits stored in the database. Change or add any [Better Auth option or plugin](https://www.better-auth.com/docs/reference/options) there. The kit only supplies `authDatabase(c)` (Drizzle on the request's database, for D1 or Neon), `sendEmail()`, and `auth.routes()`, which turns Better Auth's errors into Problem Details. Plugins that need their own tables, such as two-factor, need those tables added next to your features.
 
 ## Errors
 
@@ -112,11 +136,10 @@ For sign-in, use Better Auth's client (`better-auth/client`) with `basePath: '/a
 | `EMAIL_FROM`           | `wrangler.jsonc` | Sender address on a domain onboarded to Email Service  |
 | `ENVIRONMENT`          | `wrangler.jsonc` | `development`, `test`, or `production`                 |
 | `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`          |
-| `DOCS_ENABLED`         | `wrangler.jsonc` | Serve `/docs` and `/openapi.json`                      |
 | `BETTER_AUTH_SECRET`   | secret           | At least 32 random characters                          |
 | `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the sign-in code form |
 
-Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, pass `config: { STRIPE_KEY: z.string() }` to `createApp()`. After changing `wrangler.jsonc`, run `npm run types`.
+Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, use `app.use(config({ STRIPE_KEY: z.string() }))`. After changing `wrangler.jsonc`, run `npm run types`.
 
 ## Deploying
 

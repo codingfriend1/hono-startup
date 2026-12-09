@@ -15,7 +15,6 @@
     "EMAIL_FROM": "no-reply@example.com",
     "ENVIRONMENT": "development",
     "LOG_LEVEL": "debug",
-    "DOCS_ENABLED": "true",
   },
 
   // database:start

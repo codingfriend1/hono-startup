@@ -50,7 +50,9 @@ edit('wrangler.jsonc', (text) => {
 })
 
 if (db === 'neon') {
-  edit('src/db.js', (text) => text.replace('hono-kit/d1', 'hono-kit/neon'))
+  edit('src/db.js', (text) =>
+    text.replaceAll('hono-kit/d1', 'hono-kit/neon').replace('d1 as adapter', 'neon as adapter'),
+  )
   edit('test/setup.js', (text) => text.replace('hono-kit/d1/test', 'hono-kit/neon/test'))
   edit('drizzle.config.js', (text) =>
     text
