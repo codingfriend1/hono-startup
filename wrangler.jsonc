@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hono-startup",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "upload_source_maps": true,
+
+  // Non-secret settings. Secrets go in .dev.vars locally and `wrangler secret put` in production.
+  "vars": {
+    "APP_NAME": "Hono Startup",
+    "APP_URL": "http://localhost:8787",
+    "ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:9000",
+    "EMAIL_FROM": "no-reply@example.com",
+    "ENVIRONMENT": "development",
+    "LOG_LEVEL": "debug",
+    "DOCS_ENABLED": "true",
+  },
+
+  // database:start
+  // Created by `wrangler d1 create`. Replace the id with your own.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hono-startup",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle",
+      "migrations_pattern": "drizzle/*/migration.sql",
+    },
+  ],
+  // database:end
+
+  // Cloudflare Email Service. Simulated locally; emails are logged to the console.
+  "send_email": [{ "name": "EMAIL" }],
+
+  // Edge rate limiting: 100 requests per minute per key.
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 100, "period": 60 } },
+  ],
+}

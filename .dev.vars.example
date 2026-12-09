@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# Generate a secret with: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-at-least-32-random-characters
+
+# Optional locally. Required in production. https://developers.cloudflare.com/turnstile/
+# TURNSTILE_SECRET_KEY=
