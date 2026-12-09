@@ -26,6 +26,15 @@ describe('auth', () => {
     expect((await request('/notes', { headers: { cookie } })).status).toBe(200)
   })
 
+  it('makes people in ADMIN_EMAILS admins when they sign up', async () => {
+    const { request, signIn } = await setup({ ADMIN_EMAILS: 'Boss@example.com' })
+    const listUsers = (/** @type {string} */ cookie) =>
+      request('/api/auth/admin/list-users', { headers: { cookie } })
+
+    expect((await listUsers(await signIn('boss@example.com'))).status).toBe(200)
+    expect((await listUsers(await signIn('someone@example.com'))).status).toBe(403)
+  })
+
   it('returns auth errors as problem details', async () => {
     const { request } = await setup()
     const response = await request('/api/auth/sign-in/email-otp', {

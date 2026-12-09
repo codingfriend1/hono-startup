@@ -88,6 +88,13 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 `src/auth.js` is the whole Better Auth configuration, in plain view: email sign-in codes, magic links, passkeys, roles and bans (admin plugin), Turnstile on the forms that send email, and rate limits stored in the database. Change or add any [Better Auth option or plugin](https://www.better-auth.com/docs/reference/options) there. The kit only supplies `authDatabase(c)` (Drizzle on the request's database, for D1 or Neon), `sendEmail()`, and `auth.routes()`, which turns Better Auth's errors into Problem Details. Plugins that need their own tables, such as two-factor, need those tables added next to your features.
 
+### The first admin
+
+- **New accounts:** list the emails in `ADMIN_EMAILS` in `wrangler.jsonc`, such as `"ADMIN_EMAILS": "you@example.com"`. Those people get the admin role the first time they sign in.
+- **Existing accounts:** run `npm run make-admin -- you@example.com` for the local database, and add `--remote` for production D1. On Neon, set `DATABASE_URL` first.
+
+After that, admins can manage roles through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
+
 ## Errors
 
 Throw, don't return. Every error becomes Problem Details.
@@ -148,6 +155,7 @@ The `callbackURL` must be on one of the `ALLOWED_ORIGINS`.
 | `APP_NAME`             | `wrangler.jsonc` | Shown in emails, passkey prompts, and docs                         |
 | `APP_URL`              | `wrangler.jsonc` | Public URL of this API                                             |
 | `ALLOWED_ORIGINS`      | `wrangler.jsonc` | Comma-separated frontend origins for CORS and auth                 |
+| `ADMIN_EMAILS`         | `wrangler.jsonc` | Comma-separated emails that become admins when they first sign in  |
 | `EMAIL_FROM`           | `wrangler.jsonc` | Sender address on a domain onboarded to Email Service              |
 | `ENVIRONMENT`          | `wrangler.jsonc` | `development`, `test`, or `production`                             |
 | `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`                      |
@@ -166,15 +174,16 @@ Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in product
 
 ## Scripts
 
-| Script                | Does                                         |
-| --------------------- | -------------------------------------------- |
-| `npm run dev`         | Local server with live reload                |
-| `npm test`            | Run tests                                    |
-| `npm run check`       | Lint, type check, and test                   |
-| `npm run format`      | Format with Prettier                         |
-| `npm run db:generate` | Create a migration from table changes        |
-| `npm run types`       | Regenerate `Env` types from `wrangler.jsonc` |
-| `npm run deploy`      | Deploy to Cloudflare                         |
+| Script                        | Does                                         |
+| ----------------------------- | -------------------------------------------- |
+| `npm run dev`                 | Local server with live reload                |
+| `npm test`                    | Run tests                                    |
+| `npm run check`               | Lint, type check, and test                   |
+| `npm run format`              | Format with Prettier                         |
+| `npm run db:generate`         | Create a migration from table changes        |
+| `npm run make-admin -- email` | Give an existing user the admin role         |
+| `npm run types`               | Regenerate `Env` types from `wrangler.jsonc` |
+| `npm run deploy`              | Deploy to Cloudflare                         |
 
 ## Adding more later
 

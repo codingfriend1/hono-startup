@@ -15,6 +15,8 @@
     "EMAIL_FROM": "no-reply@example.com",
     "ENVIRONMENT": "development",
     "LOG_LEVEL": "debug",
+    // Comma-separated emails that become admins when they first sign in.
+    "ADMIN_EMAILS": "",
   },
 
   // database:start

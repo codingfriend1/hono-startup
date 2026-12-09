@@ -10,13 +10,15 @@ import { emailOTP } from 'better-auth/plugins/email-otp'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
-import { authDatabase, defineConfig, sendEmail } from '@codingfriend1/hono-kit'
+import { authDatabase, defineConfig, list, sendEmail } from '@codingfriend1/hono-kit'
 import { z } from 'zod'
 
 const secrets = defineConfig({
   BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
   EMAIL_FROM: z.email(),
   TURNSTILE_SECRET_KEY: z.string().optional(),
+  // Comma-separated. These people become admins when their account is created.
+  ADMIN_EMAILS: list().optional(),
 })
 
 /**
@@ -26,7 +28,8 @@ const secrets = defineConfig({
  */
 export function createAuth(c) {
   const { APP_NAME, APP_URL, ALLOWED_ORIGINS, ENVIRONMENT } = c.var.config
-  const { BETTER_AUTH_SECRET, EMAIL_FROM, TURNSTILE_SECRET_KEY } = secrets(c.env)
+  const { BETTER_AUTH_SECRET, EMAIL_FROM, TURNSTILE_SECRET_KEY, ADMIN_EMAILS = [] } = secrets(c.env)
+  const admins = ADMIN_EMAILS.map((email) => email.toLowerCase())
   if (ENVIRONMENT === 'production' && !TURNSTILE_SECRET_KEY) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
   }
@@ -49,6 +52,19 @@ export function createAuth(c) {
     rateLimit: { enabled: ENVIRONMENT !== 'test', storage: 'database' },
     // Cloudflare puts the client's real IP in this header.
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
+    databaseHooks: {
+      user: {
+        create: {
+          // The first admin: anyone in ADMIN_EMAILS gets the admin role when they first sign in.
+          // Safe because every sign-in method here proves the person owns the email.
+          // For users who already exist, run `npm run make-admin -- email`.
+          before: async (user) =>
+            admins.includes(user.email.toLowerCase())
+              ? { data: { ...user, role: 'admin' } }
+              : undefined,
+        },
+      },
+    },
     plugins: [
       // A 6-digit code by email. Good for mobile apps and any device.
       emailOTP({
