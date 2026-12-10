@@ -22,7 +22,10 @@ import {
 import { createRouter, problems } from '@codingfriend1/hono-kit'
 import { passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
-import { SUDO_MINUTES, requireAdmin } from './policy.js'
+import { SUDO_MINUTES, requireStaff } from './policy.js'
+import { STAFF_ROLES, can } from './roles.js'
+import { exportUserData } from '../account/export.js'
+import { DataExport } from '../account/account.routes.js'
 
 const SIGN_IN_ACTIONS = [
   'auth /sign-in/email-otp',
@@ -82,6 +85,7 @@ const Stats = z
     users: z.object({
       total: z.number(),
       admins: z.number(),
+      staff: z.number().openapi({ description: 'Viewers, support, and admins' }),
       banned: z.number(),
       newThisWeek: z.number(),
       emailSignInOff: z.number(),
@@ -107,6 +111,18 @@ const lastActive =
     Number,
   )
 
+/**
+ * Has any of these roles. Better Auth stores several roles comma-separated, like `user,admin`.
+ *
+ * @param {readonly string[]} names
+ */
+export const withRole = (names) =>
+  or(
+    ...names.map(
+      (name) => sql`(',' || replace(${user.role}, ' ', '') || ',') like ${`%,${name},%`}`,
+    ),
+  )
+
 /** Banned now, by the same rule Better Auth uses: no end date, or an end date still ahead. */
 const bannedNow = () =>
   and(eq(user.banned, true), or(isNull(user.banExpires), gt(user.banExpires, new Date())))
@@ -130,6 +146,21 @@ function toSummary(row) {
   }
 }
 
+/**
+ * What a staff member may do, by name, for the panel. The server checks each one again.
+ *
+ * @param {{ role?: string | null }} who
+ */
+const abilities = (who) => ({
+  ban: can(who, { user: ['ban'] }),
+  update: can(who, { user: ['update'] }),
+  revokeSessions: can(who, { session: ['revoke'] }),
+  delete: can(who, { user: ['delete'] }),
+  setRole: can(who, { user: ['set-role'] }),
+  exportData: can(who, { data: ['export'] }),
+  reviewAccess: can(who, { access: ['review'] }),
+})
+
 const sorts = {
   createdAt: user.createdAt,
   email: user.email,
@@ -141,11 +172,14 @@ const listUsers = createRoute({
   path: '/users',
   tags: ['Admin'],
   summary: 'List users, with filters, sorting, and pages',
-  middleware: requireAdmin(),
+  middleware: requireStaff({ user: ['list'] }),
   request: {
     query: z.object({
       q: z.string().trim().max(200).optional().openapi({ description: 'Part of an email or name' }),
-      role: z.enum(['admin', 'user']).optional(),
+      role: z
+        .enum(['staff', ...STAFF_ROLES, 'user'])
+        .optional()
+        .openapi({ description: '`staff` is any staff role; `user` is everyone else' }),
       status: z.enum(['active', 'banned']).optional(),
       emailSignIn: z.enum(['on', 'off']).optional(),
       sort: z.enum(['createdAt', 'email', 'name']).default('createdAt'),
@@ -171,10 +205,24 @@ const getUser = createRoute({
   path: '/users/{id}',
   tags: ['Admin'],
   summary: 'One user, with passkeys and active sessions',
-  middleware: requireAdmin(),
+  middleware: requireStaff({ user: ['get'] }),
   request: { params: z.object({ id: z.string() }) },
   responses: {
     200: { description: 'The user', content: { 'application/json': { schema: UserDetail } } },
+  },
+})
+
+const exportUser = createRoute({
+  method: 'get',
+  path: '/users/{id}/export',
+  tags: ['Admin'],
+  summary: "Download a copy of one person's data",
+  description:
+    'For answering access requests. Needs the data export permission (support or admin) and a recent passkey sign-in. Recorded in the audit log.',
+  middleware: requireStaff({ data: ['export'] }, { sudo: true }),
+  request: { params: z.object({ id: z.string() }) },
+  responses: {
+    200: { description: 'Their data', content: { 'application/json': { schema: DataExport } } },
   },
 })
 
@@ -183,7 +231,7 @@ const stats = createRoute({
   path: '/stats',
   tags: ['Admin'],
   summary: 'Counts for the admin overview',
-  middleware: requireAdmin(),
+  middleware: requireStaff({ audit: ['read'] }),
   responses: {
     200: { description: 'Counts', content: { 'application/json': { schema: Stats } } },
   },
@@ -194,7 +242,7 @@ const info = createRoute({
   path: '/info',
   tags: ['Admin'],
   summary: 'The app the panel is managing',
-  middleware: requireAdmin(),
+  middleware: requireStaff({ user: ['list'] }),
   responses: {
     200: {
       description: 'App name, environment, and how long sudo mode lasts',
@@ -204,6 +252,10 @@ const info = createRoute({
             appName: z.string(),
             environment: z.string(),
             sudoMinutes: z.number(),
+            role: z.string().openapi({ description: "The signed-in staff member's role" }),
+            can: z
+              .record(z.string(), z.boolean())
+              .openapi({ description: 'What their role allows, so the panel can hide the rest' }),
           }),
         },
       },
@@ -218,6 +270,8 @@ export const adminRoutes = createRouter()
         appName: c.var.config.APP_NAME,
         environment: c.var.config.ENVIRONMENT,
         sudoMinutes: SUDO_MINUTES,
+        role: c.var.user?.role ?? 'user',
+        can: abilities(/** @type {any} */ (c.var.user)),
       },
       200,
     ),
@@ -232,8 +286,9 @@ export const adminRoutes = createRouter()
             like(sql`lower(${user.name})`, sql`${pattern} escape '\\'`),
           )
         : undefined,
-      role === 'admin' ? like(user.role, '%admin%') : undefined,
-      role === 'user' ? sql`${user.role} not like '%admin%'` : undefined,
+      role === 'staff' ? withRole(STAFF_ROLES) : undefined,
+      role && role !== 'staff' && role !== 'user' ? withRole([role]) : undefined,
+      role === 'user' ? sql`not ${withRole(STAFF_ROLES)}` : undefined,
       status === 'banned' ? bannedNow() : undefined,
       status === 'active' ? sql`not coalesce(${bannedNow()}, false)` : undefined,
       emailSignIn ? eq(user.emailSignInEnabled, emailSignIn === 'on') : undefined,
@@ -326,6 +381,13 @@ export const adminRoutes = createRouter()
       200,
     )
   })
+  .openapi(exportUser, async (c) => {
+    const { id } = c.req.valid('param')
+    const data = await exportUserData(c.var.db, id)
+    if (!data) throw problems.create('NOT_FOUND', { detail: 'No such user' })
+    c.header('content-disposition', `attachment; filename="user-${id}.json"`)
+    return c.json(/** @type {z.infer<typeof DataExport>} */ (data), 200)
+  })
   .openapi(stats, async (c) => {
     const db = c.var.db
     const day = new Date(Date.now() - 24 * 60 * 60_000)
@@ -340,14 +402,16 @@ export const adminRoutes = createRouter()
           .from(auditLog)
           .where(and(gte(auditLog.createdAt, day), where))
       )[0].n
-    const [total, admins, banned, newThisWeek, emailSignInOff, withPasskey] = await Promise.all([
-      users(undefined),
-      users(like(user.role, '%admin%')),
-      users(bannedNow()),
-      users(gte(user.createdAt, week)),
-      users(eq(user.emailSignInEnabled, false)),
-      users(sql`exists (select 1 from ${passkey} where ${passkey.userId} = ${user.id})`),
-    ])
+    const [total, admins, staff, banned, newThisWeek, emailSignInOff, withPasskey] =
+      await Promise.all([
+        users(undefined),
+        users(withRole(['admin'])),
+        users(withRole(STAFF_ROLES)),
+        users(bannedNow()),
+        users(gte(user.createdAt, week)),
+        users(eq(user.emailSignInEnabled, false)),
+        users(sql`exists (select 1 from ${passkey} where ${passkey.userId} = ${user.id})`),
+      ])
     const [signIns, failedSignIns, denied, adminActions] = await Promise.all([
       events(and(inArray(auditLog.action, SIGN_IN_ACTIONS), eq(auditLog.outcome, 'success'))),
       events(and(inArray(auditLog.action, SIGN_IN_ACTIONS), eq(auditLog.outcome, 'failure'))),
@@ -356,7 +420,7 @@ export const adminRoutes = createRouter()
     ])
     return c.json(
       {
-        users: { total, admins, banned, newThisWeek, emailSignInOff, withPasskey },
+        users: { total, admins, staff, banned, newThisWeek, emailSignInOff, withPasskey },
         last24Hours: { signIns, failedSignIns, denied, adminActions },
       },
       200,

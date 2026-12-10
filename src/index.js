@@ -20,6 +20,7 @@ import { notes } from './notes/notes.routes.js'
 import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
 import { adminRoutes } from './admin/admin.routes.js'
+import { accountRoutes } from './account/account.routes.js'
 import { panel } from './admin/panel.js'
 import { runPurge } from './retention/purge.js'
 
@@ -41,6 +42,7 @@ export const routes = app
   .route('/', health())
   .route('/api/auth', auth.routes())
   .route('/notes', notes)
+  .route('/api/account', accountRoutes)
   .route('/api/admin', auditRoutes)
   .route('/api/admin', adminRoutes)
 

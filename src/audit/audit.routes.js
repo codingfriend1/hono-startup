@@ -3,7 +3,7 @@ import { and, eq, getColumns, gte, isNull, lt, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { createRouter, pageOf, pageQuery, paginate } from '@codingfriend1/hono-kit'
 import { user } from '../db.js'
-import { requireAdmin } from '../admin/policy.js'
+import { requireStaff } from '../admin/policy.js'
 import { auditLog } from './audit-log.table.js'
 
 const actor = alias(user, 'actor')
@@ -65,7 +65,7 @@ export const auditRoutes = createRouter().openapi(
     path: '/audit-log',
     tags: ['Admin'],
     summary: 'List audit log entries, newest first',
-    middleware: requireAdmin(),
+    middleware: requireStaff({ audit: ['read'] }),
     request: {
       query: pageQuery({ size: 50, max: 200 }).extend({
         actorId: z.string().optional().openapi({ description: 'Only what this user did' }),

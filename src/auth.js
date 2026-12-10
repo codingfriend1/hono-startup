@@ -9,17 +9,14 @@ import {
   createAuthMiddleware,
   freshSessionMiddleware,
   getSessionFromCtx,
-  isAPIError,
 } from 'better-auth/api'
-import { createAccessControl } from 'better-auth/plugins/access'
 import { admin } from 'better-auth/plugins/admin'
-import { adminAc, defaultStatements } from 'better-auth/plugins/admin/access'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
-import { authDatabase, defineConfig, list, sendEmail } from '@codingfriend1/hono-kit'
+import { authDatabase, defineConfig, list } from '@codingfriend1/hono-kit'
 import { z } from 'zod'
 import * as emails from './emails.js'
 import { auditAuthEvent } from './audit/audit.js'
@@ -28,7 +25,12 @@ import {
   adminSessionProblem,
   needsSudo,
   passkeyChangeProblem,
+  staffTargetProblem,
 } from './admin/policy.js'
+import { STAFF_ROLES, ac, grantsStaff, roles } from './admin/roles.js'
+import { mailer } from './mail.js'
+import { fromRequest, raiseAlert } from './security/alerts.js'
+import { newStaffAlert, notifyAfter, rememberBefore } from './security/notices.js'
 
 const secrets = defineConfig({
   BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
@@ -59,23 +61,6 @@ const passkeyChangePaths = [
 const forbidden = ({ code, message }) =>
   APIError.fromStatus('FORBIDDEN', { code: code.toUpperCase().replaceAll('-', '_'), message })
 
-/**
- * What each role may do through the admin endpoints. Admins keep Better Auth's default
- * permissions (list, view, update, and delete users, set roles, ban, and revoke sessions)
- * except impersonation and passwords: this app has no passwords, and an admin acting as a
- * user can't be told apart from that user in the audit log. To support someone, view their
- * account with /admin/get-user and change it with /admin/update-user; both are recorded.
- */
-const ac = createAccessControl(defaultStatements)
-const notForAdmins = ['impersonate', 'impersonate-admins', 'set-password']
-const roles = {
-  admin: ac.newRole({
-    ...adminAc.statements,
-    user: adminAc.statements.user.filter((action) => !notForAdmins.includes(action)),
-  }),
-  user: ac.newRole({ user: [], session: [] }),
-}
-
 /** @typedef {{ context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: Record<string, unknown> } | null> } } }} AuthContext */
 
 /**
@@ -97,14 +82,8 @@ export function createAuth(c) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
   }
 
-  /** @param {string} to @param {{ subject: string, text: string, replyTo?: string }} message */
-  const send = (to, message) => {
-    // In development, print sign-in emails so codes and links show in the terminal.
-    if (ENVIRONMENT === 'development')
-      console.log(`\n📧 ${to}: ${message.subject}\n\n${message.text}\n`)
-    const email = { to, ...message } // the Email binding also takes replyTo
-    return sendEmail(c.env, email, { from: EMAIL_FROM, name: APP_NAME })
-  }
+  // In development, emails are printed too, so codes and links show in the terminal.
+  const { send } = mailer(c.env)
 
   /**
    * Sends a sign-in code or link, or account recovery steps instead when email sign-in is
@@ -122,7 +101,17 @@ export function createAuth(c) {
     if (type !== 'sign-in') return send(to, message)
     const found = await ctx?.context.internalAdapter.findUserByEmail(to)
     if (emailSignInAllowed(found?.user)) return send(to, message)
-    return send(to, { ...emails.accountRecovery({ appName: APP_NAME }), replyTo: SUPPORT_EMAIL })
+    await send(to, { ...emails.accountRecovery({ appName: APP_NAME }), replyTo: SUPPORT_EMAIL })
+    await raiseAlert(fromRequest(c), {
+      kind: 'recovery-request',
+      key: to.toLowerCase(),
+      targetId: /** @type {string | undefined} */ (found?.user.id) ?? null,
+      title: `Account recovery email sent to ${to}`,
+      lines: [
+        `Someone asked to sign in to ${to} by email, but email sign-in is off for that account, so it was sent account recovery steps instead.`,
+        `If the owner replies to ${SUPPORT_EMAIL} asking for recovery, confirm it's really them before turning email sign-in back on. If nobody replies, someone else may be trying to get in.`,
+      ],
+    })
   }
 
   return betterAuth({
@@ -172,6 +161,21 @@ export function createAuth(c) {
           if (!current) return // the admin plugin answers 401
           const problem = adminSessionProblem(current.session, { sudo: needsSudo(ctx.path) })
           if (problem) throw forbidden(problem)
+          // Only admins change staff accounts. The admin plugin checks the rest of each role.
+          const targetId = ctx.body?.userId
+          if (needsSudo(ctx.path) && typeof targetId === 'string') {
+            const target = await ctx.context.internalAdapter.findUserById(targetId)
+            const denied = staffTargetProblem(
+              /** @type {any} */ (current.user),
+              /** @type {any} */ (target),
+            )
+            if (denied) throw forbidden(denied)
+          }
+          await rememberBefore(c, ctx, /** @type {any} */ (current.user))
+        }
+        if (ctx.path === '/email-otp/change-email') {
+          const current = await getSessionFromCtx(ctx)
+          if (current) await rememberBefore(c, ctx, /** @type {any} */ (current.user))
         }
         /** @param {string} userId */
         const countPasskeys = (userId) =>
@@ -215,12 +219,9 @@ export function createAuth(c) {
       after: createAuthMiddleware(async (ctx) => {
         // Records every sign-in, failure, account change, and admin action. See src/audit.
         await auditAuthEvent(c, ctx)
-        // Tell people when a passkey is added, in case it wasn't them.
-        const added = ctx.context.returned
-        if (ctx.path === '/passkey/verify-registration' && added && !isAPIError(added)) {
-          const current = ctx.context.session
-          if (current) await send(current.user.email, emails.passkeyAdded({ appName: APP_NAME }))
-        }
+        // Tells people about changes to their account, and the security contact about
+        // risky ones. See src/security.
+        await notifyAfter(c, ctx, { send, appName: APP_NAME, supportEmail: SUPPORT_EMAIL })
       }),
     },
     databaseHooks: {
@@ -233,6 +234,11 @@ export function createAuth(c) {
             admins.includes(user.email.toLowerCase())
               ? { data: { ...user, role: 'admin' } }
               : undefined,
+          after: async (user) => {
+            if (grantsStaff(user.role)) {
+              await newStaffAlert(fromRequest(c), /** @type {any} */ (user), null)
+            }
+          },
         },
       },
       session: {
@@ -275,9 +281,9 @@ export function createAuth(c) {
         sendMagicLink: ({ email, url }, ctx) =>
           sendSignIn(email, ctx, emails.magicLink({ appName: APP_NAME, url })),
       }),
-      // Roles and bans, with the permissions in `roles` above. Protect routes with
-      // requireAuth('admin').
-      admin({ ac, roles, adminRoles: ['admin'], defaultRole: 'user' }),
+      // Staff roles (viewer, support, admin) and bans. Permissions are in src/admin/roles.js;
+      // protect this app's routes with requireStaff() from src/admin/policy.js.
+      admin({ ac, roles, adminRoles: [...STAFF_ROLES], defaultRole: 'user' }),
       // Set rpID to your root domain to share passkeys across subdomains. Passkeys work on
       // the API's own origin too, where the admin panel lives (/admin).
       passkey({

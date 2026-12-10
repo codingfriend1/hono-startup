@@ -13,8 +13,11 @@
  */
 import { isAPIError } from 'better-auth/api'
 import { createMiddleware } from 'hono/factory'
-import { hasRole, serializeError } from '@codingfriend1/hono-kit'
+import { serializeError } from '@codingfriend1/hono-kit'
+import { isStaff } from '../admin/roles.js'
 import { auditLog } from './audit-log.table.js'
+
+/** @typedef {ReturnType<typeof import('@codingfriend1/hono-kit').createLogger>} Logger */
 
 /**
  * @typedef {object} AuditEvent
@@ -35,21 +38,33 @@ import { auditLog } from './audit-log.table.js'
  * @param {import('hono').Context} c
  * @param {AuditEvent} event
  */
-export async function audit(c, { important, ...event }) {
-  const row = {
-    ...event,
+export async function audit(c, event) {
+  await recordAudit(c.var.db, c.var.logger, event, {
     method: c.req.method,
     path: c.req.path,
     ip: c.req.header('cf-connecting-ip') ?? null,
     userAgent: c.req.header('user-agent') ?? null,
     requestId: c.var.requestId ?? null,
-  }
+  })
+}
+
+/**
+ * Records an event outside a request, such as from the daily cron job.
+ *
+ * @param {any} db Drizzle database.
+ * @param {Logger | undefined} logger
+ * @param {AuditEvent} event
+ * @param {{ method: string, path: string, ip?: string | null, userAgent?: string | null, requestId?: string | null }} source
+ *   Where it came from. Jobs use method `CRON`.
+ */
+export async function recordAudit(db, logger, { important, ...event }, source) {
+  const row = { ...event, ...source }
   const level = important || event.outcome !== 'success' || event.impersonatorId ? 'warn' : 'info'
-  c.var.logger?.[level]('audit', row)
+  logger?.[level]('audit', row)
   try {
-    await c.var.db.insert(auditLog).values(row)
+    await db.insert(auditLog).values(row)
   } catch (error) {
-    c.var.logger?.error('audit write failed', { ...row, ...serializeError(error) })
+    logger?.error('audit write failed', { ...row, ...serializeError(error) })
   }
 }
 
@@ -83,6 +98,21 @@ function safeDetails(body) {
 }
 
 /**
+ * Whether a Better Auth endpoint failed, and its status. Redirects come back as errors with
+ * a 3xx status: a magic link that signed someone in redirects too, so a redirect counts as
+ * a success when it created a session, and as a failure (such as an expired link) otherwise.
+ *
+ * @param {{ path: string, context: any }} ctx Better Auth's hook context.
+ */
+export function authOutcome(ctx) {
+  const returned = ctx.context.returned
+  if (!isAPIError(returned)) return { failed: false, status: 200 }
+  const status = returned.statusCode
+  if (status >= 300 && status < 400) return { failed: !ctx.context.newSession, status }
+  return { failed: true, status }
+}
+
+/**
  * Records a Better Auth endpoint's outcome. Run it from `hooks.after` in src/auth.js.
  *
  * @param {import('hono').Context} c
@@ -90,9 +120,7 @@ function safeDetails(body) {
  */
 export async function auditAuthEvent(c, ctx) {
   if (QUIET_AUTH_PATHS.has(ctx.path)) return
-  const returned = ctx.context.returned
-  const failed = isAPIError(returned)
-  const status = failed ? returned.statusCode : 200
+  const { failed, status } = authOutcome(ctx)
   /** @type {{ user: { id: string }, session: { impersonatedBy?: string | null } } | null} */
   const session = ctx.context.newSession ?? ctx.context.session ?? null
   await audit(c, {
@@ -134,7 +162,7 @@ export const auditTrail = () =>
     }
     if (!user) return // a public route
     const outcome = status === 403 ? 'denied' : status >= 400 ? 'failure' : 'success'
-    const important = hasRole(user, 'admin')
+    const important = isStaff(user)
     if (!READS.has(c.req.method) || outcome === 'denied' || event.impersonatorId || important) {
       await audit(c, { ...event, outcome, important })
     } else {
