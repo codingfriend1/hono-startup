@@ -14,6 +14,20 @@ export const signInCode = ({ appName, otp }) => ({
   text: `Your sign-in code is ${otp}\n\nIt expires in ${SIGN_IN_MINUTES} minutes. ${ignore}`,
 })
 
+/** @param {{ appName: string, otp: string }} values */
+export const changeEmailCode = ({ appName, otp }) => ({
+  subject: `Confirm your new ${appName} email`,
+  text: `Your code to confirm this as your new ${appName} email address is ${otp}\n\nIt expires in ${SIGN_IN_MINUTES} minutes. ${ignore}`,
+})
+
+/**
+ * The email for any code the Email OTP plugin sends, picked by the code's type.
+ *
+ * @param {{ appName: string, otp: string, type: string }} values
+ */
+export const code = ({ type, ...values }) =>
+  type === 'change-email' ? changeEmailCode(values) : signInCode(values)
+
 /** @param {{ appName: string, url: string }} values */
 export const magicLink = ({ appName, url }) => ({
   subject: `Sign in to ${appName}`,

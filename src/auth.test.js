@@ -141,4 +141,45 @@ describe('auth', () => {
       expect(app.emails.at(-1)?.text).not.toContain('/magic-link/verify')
     })
   })
+
+  describe('changing email', () => {
+    /** @param {Awaited<ReturnType<typeof setup>>} app @param {string} path @param {string} cookie @param {object} body */
+    const post = (app, path, cookie, body) =>
+      app.request(`/api/auth/email-otp/${path}`, {
+        method: 'POST',
+        headers: { ...json, cookie },
+        body: JSON.stringify(body),
+      })
+
+    it('sends a code to the new address and changes the email', async () => {
+      const app = await setup()
+      const cookie = await app.signIn('old@example.com')
+      const requested = await post(app, 'request-email-change', cookie, {
+        newEmail: 'new@example.com',
+      })
+      expect(requested.status).toBe(200)
+      const email = app.emails.at(-1)
+      expect(email?.to).toBe('new@example.com')
+      expect(email?.subject).toContain('Confirm your new')
+      const otp = email?.text.match(/\d{6}/)?.[0]
+
+      const changed = await post(app, 'change-email', cookie, { newEmail: 'new@example.com', otp })
+      expect(changed.status).toBe(200)
+      const session = await app.request('/api/auth/get-session', { headers: { cookie } })
+      expect((await session.json()).user.email).toBe('new@example.com')
+    })
+
+    it('needs a recent sign-in', async () => {
+      const app = await setup()
+      const cookie = await app.signIn('stale@example.com')
+      const { sql } = await import('drizzle-orm')
+      app.db.run(sql`update "session" set created_at = ${Date.now() - 2 * 24 * 60 * 60 * 1000}`)
+
+      const response = await post(app, 'request-email-change', cookie, {
+        newEmail: 'other@example.com',
+      })
+      expect(response.status).toBe(403)
+      expect((await response.json()).code).toBe('session-not-fresh')
+    })
+  })
 })
