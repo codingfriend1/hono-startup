@@ -7,7 +7,10 @@
   "observability": { "enabled": true },
   "upload_source_maps": true,
 
-  // Non-secret settings. Secrets go in .dev.vars locally and `wrangler secret put` in production.
+  // The top level is for local development (`npm run dev`). Production settings are in
+  // env.production below, and `npm run deploy` deploys only that.
+  // Non-secret settings. Secrets go in .dev.vars locally and
+  // `wrangler secret put NAME --env production` in production.
   "vars": {
     "APP_NAME": "Hono Startup",
     "APP_URL": "http://localhost:8787",
@@ -19,6 +22,8 @@
     "ADMIN_EMAILS": "",
     // Optional: where replies to account recovery emails go. Defaults to EMAIL_FROM.
     // "SUPPORT_EMAIL": "support@example.com",
+    // Days to keep the audit log before the daily cleanup deletes it.
+    "AUDIT_LOG_DAYS": "365",
   },
 
   // database:start
@@ -41,4 +46,49 @@
   "ratelimits": [
     { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 100, "period": 60 } },
   ],
+
+  // Daily cleanup of expired sessions, codes, rate-limit counters, and old audit log rows
+  // (src/retention). Try it locally with `npm run dev -- --test-scheduled`, then open
+  // http://localhost:8787/__scheduled.
+  "triggers": { "crons": ["17 3 * * *"] },
+
+  "env": {
+    // `npm run deploy`. Wrangler doesn't copy vars or bindings into an environment, so each
+    // one is listed again here. Replace the example values with your own.
+    "production": {
+      "vars": {
+        "APP_NAME": "Hono Startup",
+        "APP_URL": "https://api.example.com",
+        "ALLOWED_ORIGINS": "https://app.example.com",
+        "EMAIL_FROM": "no-reply@example.com",
+        // Must stay "production": it requires Turnstile and keeps sign-in emails out of logs.
+        "ENVIRONMENT": "production",
+        "LOG_LEVEL": "info",
+        "ADMIN_EMAILS": "",
+        // "SUPPORT_EMAIL": "support@example.com",
+        "AUDIT_LOG_DAYS": "365",
+      },
+      // database:start
+      // Created by `wrangler d1 create`. Replace the id with your production database's.
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "hono-startup",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "drizzle",
+          "migrations_pattern": "drizzle/*/migration.sql",
+        },
+      ],
+      // database:end
+      "send_email": [{ "name": "EMAIL" }],
+      "ratelimits": [
+        {
+          "name": "RATE_LIMITER",
+          "namespace_id": "1001",
+          "simple": { "limit": 100, "period": 60 },
+        },
+      ],
+      "triggers": { "crons": ["17 3 * * *"] },
+    },
+  },
 }

@@ -44,3 +44,12 @@ export const accountRecovery = ({ appName }) => ({
   subject: `Your ${appName} sign-in request`,
   text: `Someone asked to sign in to your ${appName} account by email, but email sign-in is turned off for it.\n\nIf you've lost your passkeys and need to get back in, reply to this email to ask for account recovery. An account representative needs to confirm that the request is genuine before they can send you a sign-in code.\n\n${ignore}`,
 })
+
+/** How long the link to confirm deleting an account lasts. */
+export const DELETE_ACCOUNT_MINUTES = 30
+
+/** @param {{ appName: string, url: string }} values */
+export const deleteAccount = ({ appName, url }) => ({
+  subject: `Confirm deleting your ${appName} account`,
+  text: `To permanently delete your ${appName} account and everything in it, open this link on a device where you're signed in:\n\n${url}\n\nThe link expires in ${DELETE_ACCOUNT_MINUTES} minutes. If you didn't ask to delete your account, ignore this email and consider signing out of your other devices.`,
+})

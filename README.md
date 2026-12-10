@@ -16,12 +16,14 @@ app.use(cors())
 app.use(bodyLimit())
 app.use(database(adapter())) // D1 or Neon, picked at setup
 app.use(auth(createAuth)) // your Better Auth setup in src/auth.js
+app.use(auditTrail()) // records who did what
 app.use('/notes/*', rateLimit())
 
 export const routes = app
   .route('/', health())
   .route('/api/auth', auth.routes())
   .route('/notes', notes)
+  .route('/admin', auditRoutes)
 
 app.doc31('/openapi.json', ...)
 app.get('/docs', apiReference())
@@ -69,6 +71,8 @@ src/
     note.table.js       Drizzle table
     notes.routes.js     Routes
     notes.test.js       Tests
+  audit/                Audit log of sign-ins, admin actions, and changes
+  retention/            Daily cleanup of expired data
 test/setup.js           Test app on an in-memory database
 drizzle/                Generated migrations
 wrangler.jsonc          Cloudflare settings and bindings
@@ -95,6 +99,10 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 After that, admins can manage roles through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
+### What admins can do
+
+Admins can list, view, update, ban, and delete users, set roles, and revoke sessions through `/api/auth/admin/*`. They can't impersonate users or set passwords: an admin acting as a user would look like that user in the audit log, and this app has no passwords. To help someone, view their account with `GET /api/auth/admin/get-user?id=...` and change it with `POST /api/auth/admin/update-user`. The permissions are in `roles` in `src/auth.js`.
+
 ### Turning off email sign-in for an account
 
 Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code or magic-link request sends an email without a code or link that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on (through the endpoint above, or `npm run enable-email-sign-in -- them@example.com`, adding `--remote` for production D1), and the person asks for a code again. The wording of every sign-in email is in `src/emails.js`.
@@ -102,7 +110,21 @@ Each user has an `emailSignInEnabled` flag (on by default). When it's off, email
 - **Your own account:** `POST /api/auth/update-user` with `{ "emailSignInEnabled": false }`.
 - **Someone else's (admins):** `POST /api/auth/admin/update-user` with `{ "userId": "...", "data": { "emailSignInEnabled": false } }`.
 
-Each change is logged as `email sign-in changed`, with who made it.
+Each change is recorded in the audit log, with who made it.
+
+### Deleting an account
+
+People delete their own account with `POST /api/auth/delete-user` and `{ "callbackURL": "https://app.example.com/goodbye" }`. They're emailed a link that lasts 30 minutes; opening it where they're signed in deletes the account and redirects to `callbackURL`. Notes, sessions, and passkeys are deleted with it. Admins delete accounts with `POST /api/auth/admin/remove-user` and `{ "userId": "..." }`. The audit log keeps its record of what the account did.
+
+## Audit log
+
+Every sign-in (and failed sign-in), sign-out, email change, account deletion, and admin action is recorded in the `audit_log` table, along with every change a signed-in user makes, every request by an admin, and every request refused with 403. Each row has who did it, the user it affected, the outcome, the IP address, and the request ID. Codes, tokens, and passkey responses are never recorded. Reads of a user's own data are logged to Workers Logs as `activity`, without a database write.
+
+Admins read the log at `GET /admin/audit-log`, newest first, filtered by `actorId`, `targetId`, or `outcome`. Each entry is also written to Workers Logs as an `audit` line, at `warn` for failures, denials, and admin actions, so you can set alerts on them. Workers Logs keep 7 days, so for longer retention send them to storage with [Logpush](https://developers.cloudflare.com/workers/observability/logs/logpush/). The code is in `src/audit`.
+
+## Data retention
+
+A cron trigger in `wrangler.jsonc` runs `src/retention/purge.js` daily. It deletes expired sessions, expired sign-in codes and links, rate-limit counters unused for a day, and audit log rows older than `AUDIT_LOG_DAYS` (365 by default). D1 Time Travel keeps 30 days of history, so deleted data is fully gone 30 days later. To try it locally, run `npm run dev -- --test-scheduled` and open http://localhost:8787/__scheduled.
 
 ### Changing email
 
@@ -177,17 +199,20 @@ The `callbackURL` must be on one of the `ALLOWED_ORIGINS`.
 | `ENVIRONMENT`          | `wrangler.jsonc` | `development`, `test`, or `production`                             |
 | `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`                      |
 | `BETTER_AUTH_SECRET`   | secret           | At least 32 random characters                                      |
+| `AUDIT_LOG_DAYS`       | `wrangler.jsonc` | Days to keep audit log rows. Defaults to 365                       |
 | `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the forms that send sign-in email |
 
 Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, use `app.use(config({ STRIPE_KEY: z.string() }))`. After changing `wrangler.jsonc`, run `npm run types`.
 
 ## Deploying
 
-1. Set production values in `wrangler.jsonc`.
-2. Add secrets: `npx wrangler secret put BETTER_AUTH_SECRET` and `npx wrangler secret put TURNSTILE_SECRET_KEY`.
+The top level of `wrangler.jsonc` is for local development. Production has its own settings in `env.production`, which keeps `ENVIRONMENT` at `production` so Turnstile is required and sign-in emails never print to logs.
+
+1. Set production values in `env.production` in `wrangler.jsonc`, including your D1 database's id.
+2. Add secrets: `npx wrangler secret put BETTER_AUTH_SECRET --env production` and `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`.
 3. Onboard your sending domain in **Email Service** in the Cloudflare dashboard.
 4. Apply migrations: `npm run db:migrate:remote` (D1) or `DATABASE_URL=... npm run db:migrate` (Neon).
-5. `npm run deploy`.
+5. `npm run deploy`. This deploys `env.production` as the Worker `hono-startup-production`.
 
 ## Scripts
 
@@ -201,14 +226,14 @@ Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in product
 | `npm run make-admin -- email`           | Give an existing user the admin role         |
 | `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
 | `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
-| `npm run deploy`                        | Deploy to Cloudflare                         |
+| `npm run deploy`                        | Deploy `env.production` to Cloudflare        |
 
 ## Adding more later
 
 Each is a binding in `wrangler.jsonc` and a few lines of code:
 
 - **File storage**: [R2](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/).
-- **Background jobs**: [Queues](https://developers.cloudflare.com/queues/) and [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/). Export `queue` and `scheduled` handlers alongside the app in `src/index.js`.
+- **Background jobs**: [Queues](https://developers.cloudflare.com/queues/) and more [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/). Add `queue` and `scheduled` handlers next to `fetch` in the default export of `src/index.js`.
 - **Payments**: RevenueCat webhooks as a new feature folder.
 
 ## License

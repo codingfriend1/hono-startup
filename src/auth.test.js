@@ -183,3 +183,56 @@ describe('auth', () => {
     })
   })
 })
+
+describe('admin powers', () => {
+  it("doesn't let admins impersonate users", async () => {
+    const { request, signIn } = await setup({ ADMIN_EMAILS: 'boss@example.com' })
+    await signIn('someone@example.com')
+    const admin = await signIn('boss@example.com')
+    const users = /** @type {any} */ (
+      await (await request('/api/auth/admin/list-users', { headers: { cookie: admin } })).json()
+    )
+    const someone = users.users.find((/** @type {any} */ u) => u.email === 'someone@example.com')
+
+    const response = await request('/api/auth/admin/impersonate-user', {
+      method: 'POST',
+      headers: { ...json, cookie: admin },
+      body: JSON.stringify({ userId: someone.id }),
+    })
+    expect(response.status).toBe(403)
+  })
+})
+
+describe('deleting an account', () => {
+  it('deletes the account and its notes after the emailed link is opened', async () => {
+    const { request, signIn, emails } = await setup()
+    const cookie = await signIn('leaving@example.com')
+    await request('/notes', {
+      method: 'POST',
+      headers: { ...json, cookie },
+      body: JSON.stringify({ title: 'Mine' }),
+    })
+
+    const asked = await request('/api/auth/delete-user', {
+      method: 'POST',
+      headers: { ...json, cookie },
+      body: JSON.stringify({}),
+    })
+    expect(await asked.json()).toMatchObject({ message: 'Verification email sent' })
+    // Nothing is deleted until the link is opened.
+    expect((await request('/notes', { headers: { cookie } })).status).toBe(200)
+
+    const link = new URL(emails.at(-1)?.text.match(/https?:\/\/\S+/)?.[0] ?? '')
+    expect(link.pathname).toBe('/api/auth/delete-user/callback')
+    const deleted = await request(link.pathname + link.search, { headers: { cookie } })
+    expect(deleted.status).toBe(302) // to the callbackURL the client passed, or /
+
+    expect((await request('/notes', { headers: { cookie } })).status).toBe(401)
+    // Signing in again makes a new, empty account.
+    const again = await signIn('leaving@example.com')
+    const notes = /** @type {any} */ (
+      await (await request('/notes', { headers: { cookie: again } })).json()
+    )
+    expect(notes.items).toHaveLength(0)
+  })
+})
