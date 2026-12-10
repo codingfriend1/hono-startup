@@ -1,0 +1,15 @@
+# Weekly pull requests that update npm packages and GitHub Actions. Security fixes come
+# sooner, through Dependabot security updates (turned on in the repository settings).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
