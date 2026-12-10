@@ -99,8 +99,13 @@ const Stats = z
 /** @param {Date | null | undefined} date */
 const iso = (date) => (date ? date.toISOString() : null)
 
-const passkeyCount = sql`(select count(*) from ${passkey} where ${passkey.userId} = ${user.id})`
-const lastActive = sql`(select max(${session.updatedAt}) from ${session} where ${session.userId} = ${user.id} and ${session.expiresAt} > ${Date.now()})`
+// mapWith(Number): some SQLite drivers return these as BigInt, which `new Date()` rejects.
+const passkeyCount =
+  sql`(select count(*) from ${passkey} where ${passkey.userId} = ${user.id})`.mapWith(Number)
+const lastActive =
+  sql`(select max(${session.updatedAt}) from ${session} where ${session.userId} = ${user.id} and ${session.expiresAt} > ${Date.now()})`.mapWith(
+    Number,
+  )
 
 /** Banned now, by the same rule Better Auth uses: no end date, or an end date still ahead. */
 const bannedNow = () =>
