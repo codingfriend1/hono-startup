@@ -55,7 +55,7 @@ function updateInD1(email, column, value, remote) {
       'd1',
       'execute',
       'DB',
-      remote ? '--remote' : '--local',
+      ...(remote ? ['--remote', '--env', 'production'] : ['--local']),
       '--json',
       '--command',
       `update "user" set "${column}" = ${literal} where lower(email) = '${email}' returning id`,

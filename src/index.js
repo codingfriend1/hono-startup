@@ -17,6 +17,9 @@ import {
 import { createAuth } from './auth.js'
 import { adapter } from './db.js'
 import { notes } from './notes/notes.routes.js'
+import { auditTrail } from './audit/audit.js'
+import { auditRoutes } from './audit/audit.routes.js'
+import { runPurge } from './retention/purge.js'
 
 const app = createRouter()
 
@@ -28,6 +31,7 @@ app.use(cors())
 app.use(bodyLimit())
 app.use(database(adapter()))
 app.use(auth(createAuth)) // your Better Auth setup in auth.js
+app.use(auditTrail()) // records who did what; see src/audit
 app.use('/notes/*', rateLimit())
 
 // Chained so the `hc` client gets each route's types.
@@ -35,6 +39,7 @@ export const routes = app
   .route('/', health())
   .route('/api/auth', auth.routes())
   .route('/notes', notes)
+  .route('/admin', auditRoutes)
 
 app.doc31('/openapi.json', (c) => ({
   openapi: '3.1.0',
@@ -45,7 +50,14 @@ app.get('/docs', apiReference())
 app.onError(onError())
 app.notFound(notFound())
 
-export default app
+// The Worker: requests go to the app, and the daily cron trigger runs the cleanup.
+export default {
+  fetch: app.fetch,
+  /** @type {ExportedHandlerScheduledHandler<Env>} */
+  scheduled: (_controller, env, ctx) => ctx.waitUntil(runPurge(env)),
+}
+
+export { app }
 
 /** Route types for the `hc` client. */
 /** @typedef {typeof routes} AppType */

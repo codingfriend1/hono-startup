@@ -5,7 +5,9 @@
  */
 import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware, freshSessionMiddleware } from 'better-auth/api'
+import { createAccessControl } from 'better-auth/plugins/access'
 import { admin } from 'better-auth/plugins/admin'
+import { adminAc, defaultStatements } from 'better-auth/plugins/admin/access'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
 import { magicLink } from 'better-auth/plugins/magic-link'
@@ -14,6 +16,7 @@ import { passkey } from '@better-auth/passkey'
 import { authDatabase, defineConfig, list, sendEmail } from '@codingfriend1/hono-kit'
 import { z } from 'zod'
 import * as emails from './emails.js'
+import { auditAuthEvent } from './audit/audit.js'
 
 const secrets = defineConfig({
   BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
@@ -34,6 +37,23 @@ const secrets = defineConfig({
 const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
 
 const changeEmailPaths = ['/email-otp/request-email-change', '/email-otp/change-email']
+
+/**
+ * What each role may do through the admin endpoints. Admins keep Better Auth's default
+ * permissions (list, view, update, and delete users, set roles, ban, and revoke sessions)
+ * except impersonation and passwords: this app has no passwords, and an admin acting as a
+ * user can't be told apart from that user in the audit log. To support someone, view their
+ * account with /admin/get-user and change it with /admin/update-user; both are recorded.
+ */
+const ac = createAccessControl(defaultStatements)
+const notForAdmins = ['impersonate', 'impersonate-admins', 'set-password']
+const roles = {
+  admin: ac.newRole({
+    ...adminAc.statements,
+    user: adminAc.statements.user.filter((action) => !notForAdmins.includes(action)),
+  }),
+  user: ac.newRole({ user: [], session: [] }),
+}
 
 /** @typedef {{ context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: Record<string, unknown> } | null> } } }} AuthContext */
 
@@ -95,6 +115,15 @@ export function createAuth(c) {
     // Cloudflare puts the client's real IP in this header.
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     user: {
+      // People delete their own account with POST /delete-user, then the link emailed to
+      // them, opened where they're signed in. Admins use POST /admin/remove-user. Notes,
+      // sessions, and passkeys go with the account; the audit log keeps its record.
+      deleteUser: {
+        enabled: true,
+        deleteTokenExpiresIn: emails.DELETE_ACCOUNT_MINUTES * 60,
+        sendDeleteAccountVerification: ({ user, url }) =>
+          send(user.email, emails.deleteAccount({ appName: APP_NAME, url })),
+      },
       additionalFields: {
         // Per-account switch for email codes and magic links. People change their own with
         // POST /update-user; admins change anyone's with POST /admin/update-user
@@ -109,6 +138,8 @@ export function createAuth(c) {
       before: createAuthMiddleware(async (ctx) => {
         if (changeEmailPaths.includes(ctx.path)) await freshSessionMiddleware(ctx)
       }),
+      // Records every sign-in, failure, account change, and admin action. See src/audit.
+      after: createAuthMiddleware(async (ctx) => auditAuthEvent(c, ctx)),
     },
     databaseHooks: {
       user: {
@@ -120,19 +151,6 @@ export function createAuth(c) {
             admins.includes(user.email.toLowerCase())
               ? { data: { ...user, role: 'admin' } }
               : undefined,
-        },
-        update: {
-          // Audit trail: who turned email sign-in on or off for whom.
-          after: async (user, ctx) => {
-            const body = ctx?.body ?? {}
-            if ('emailSignInEnabled' in body || 'emailSignInEnabled' in (body.data ?? {})) {
-              c.var.logger.info('email sign-in changed', {
-                userId: user.id,
-                enabled: user.emailSignInEnabled,
-                changedBy: ctx?.context.session?.user.id,
-              })
-            }
-          },
         },
       },
       session: {
@@ -171,8 +189,9 @@ export function createAuth(c) {
         sendMagicLink: ({ email, url }, ctx) =>
           sendSignIn(email, ctx, emails.magicLink({ appName: APP_NAME, url })),
       }),
-      // Roles, bans, and impersonation. Protect routes with requireAuth('admin').
-      admin({ adminRoles: ['admin'], defaultRole: 'user' }),
+      // Roles and bans, with the permissions in `roles` above. Protect routes with
+      // requireAuth('admin').
+      admin({ ac, roles, adminRoles: ['admin'], defaultRole: 'user' }),
       // Set rpID to your root domain to share passkeys across subdomains.
       passkey({ rpID: new URL(APP_URL).hostname, rpName: APP_NAME, origin: ALLOWED_ORIGINS }),
       // Bot check on the forms that send email.

@@ -33,7 +33,7 @@ edit('wrangler.jsonc', (text) => {
   text = text.replaceAll('"hono-startup"', `"${name}"`)
   if (db === 'neon') {
     text = text.replace(
-      /\/\/ database:start[\s\S]*\/\/ database:end\n/,
+      /\/\/ database:start[\s\S]*?\/\/ database:end\n/g, // local and production
       `// wrangler hyperdrive create ${name} --connection-string="postgres://..."
   "hyperdrive": [
     {
@@ -99,11 +99,11 @@ Done. ${name} uses ${db === 'd1' ? 'Cloudflare D1' : 'Neon through Hyperdrive'}.
 Next steps:
 ${
   db === 'd1'
-    ? `  1. npx wrangler d1 create ${name}   (paste the id into wrangler.jsonc)
+    ? `  1. npx wrangler d1 create ${name}   (paste the id into env.production in wrangler.jsonc)
   2. npm run db:migrate:local
   3. npm run dev`
     : `  1. Create a Neon project and copy its connection string
-  2. npx wrangler hyperdrive create ${name} --connection-string="postgres://..."   (paste the id into wrangler.jsonc)
+  2. npx wrangler hyperdrive create ${name} --connection-string="postgres://..."   (paste the id into env.production in wrangler.jsonc)
   3. DATABASE_URL="postgres://..." npm run db:migrate
   4. npm run dev`
 }
