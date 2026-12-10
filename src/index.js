@@ -21,8 +21,10 @@ import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
 import { adminRoutes } from './admin/admin.routes.js'
 import { accountRoutes } from './account/account.routes.js'
+import { accessReviewRoutes } from './admin/access-review.routes.js'
+import { healthRoutes } from './health/health.routes.js'
 import { panel } from './admin/panel.js'
-import { runPurge } from './retention/purge.js'
+import { runDaily } from './jobs/daily.js'
 
 const app = createRouter()
 
@@ -45,6 +47,8 @@ export const routes = app
   .route('/api/account', accountRoutes)
   .route('/api/admin', auditRoutes)
   .route('/api/admin', adminRoutes)
+  .route('/api/admin', accessReviewRoutes)
+  .route('/api/admin', healthRoutes)
 
 app.doc31('/openapi.json', (c) => ({
   openapi: '3.1.0',
@@ -56,11 +60,11 @@ app.route('/admin', panel) // the admin panel's pages, built from client/
 app.onError(onError())
 app.notFound(notFound())
 
-// The Worker: requests go to the app, and the daily cron trigger runs the cleanup.
+// The Worker: requests go to the app, and the daily cron trigger runs src/jobs/daily.js.
 export default {
   fetch: app.fetch,
   /** @type {ExportedHandlerScheduledHandler<Env>} */
-  scheduled: (_controller, env, ctx) => ctx.waitUntil(runPurge(env)),
+  scheduled: (_controller, env, ctx) => ctx.waitUntil(runDaily(env)),
 }
 
 export { app }

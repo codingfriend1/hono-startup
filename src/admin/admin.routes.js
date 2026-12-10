@@ -23,7 +23,7 @@ import { createRouter, problems } from '@codingfriend1/hono-kit'
 import { passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
 import { SUDO_MINUTES, requireStaff } from './policy.js'
-import { STAFF_ROLES, can } from './roles.js'
+import { STAFF_ROLES, can, withRole } from './roles.js'
 import { exportUserData } from '../account/export.js'
 import { DataExport } from '../account/account.routes.js'
 
@@ -109,18 +109,6 @@ const passkeyCount =
 const lastActive =
   sql`(select max(${session.updatedAt}) from ${session} where ${session.userId} = ${user.id} and ${session.expiresAt} > ${Date.now()})`.mapWith(
     Number,
-  )
-
-/**
- * Has any of these roles. Better Auth stores several roles comma-separated, like `user,admin`.
- *
- * @param {readonly string[]} names
- */
-export const withRole = (names) =>
-  or(
-    ...names.map(
-      (name) => sql`(',' || replace(${user.role}, ' ', '') || ',') like ${`%,${name},%`}`,
-    ),
   )
 
 /** Banned now, by the same rule Better Auth uses: no end date, or an end date still ahead. */

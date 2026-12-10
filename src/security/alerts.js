@@ -9,7 +9,7 @@
  * | bulk-delete        | one person deletes `BULK_DELETES` accounts within an hour        |
  * | recovery-request   | an account recovery email goes out (email sign-in was off)       |
  * | recovery-granted   | staff turn email sign-in back on for someone                     |
- * | access-review      | the daily job finds stale staff or an overdue access review      |
+ * | access-review      | stale staff or an overdue access review (weekly, from the cron)  |
  *
  * Each alert is also recorded in the audit log as `alert <kind>`, so it's on record even when
  * SECURITY_EMAIL isn't set, and so repeats can be held back: alerts with a `key` are sent at
@@ -42,6 +42,7 @@ export const SIGN_IN_ACTIONS = [
  * @property {string} title The email's subject, after the app name.
  * @property {string[]} lines What happened, one fact per line.
  * @property {string} [key] Alerts with the same kind and key are sent once per quiet period.
+ * @property {number} [quietMinutes] The quiet period. Defaults to `ALERT_QUIET_MINUTES`.
  * @property {string | null} [actorId]
  * @property {string | null} [targetId]
  */
@@ -63,15 +64,16 @@ const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000)
  * @param {any} db
  * @param {string} kind
  * @param {string} key
+ * @param {number} [quietMinutes]
  */
-async function sentRecently(db, kind, key) {
+async function sentRecently(db, kind, key, quietMinutes = ALERT_QUIET_MINUTES) {
   const [{ n }] = await db
     .select({ n: count() })
     .from(auditLog)
     .where(
       and(
         eq(auditLog.action, `alert ${kind}`),
-        gte(auditLog.createdAt, minutesAgo(ALERT_QUIET_MINUTES)),
+        gte(auditLog.createdAt, minutesAgo(quietMinutes)),
         sql`cast(${auditLog.details} as text) like ${`%"key":${JSON.stringify(key)}%`}`,
       ),
     )
@@ -88,7 +90,9 @@ async function sentRecently(db, kind, key) {
  */
 export async function raiseAlert({ db, env, logger, source }, alert) {
   try {
-    if (alert.key && (await sentRecently(db, alert.kind, alert.key))) return false
+    if (alert.key && (await sentRecently(db, alert.kind, alert.key, alert.quietMinutes))) {
+      return false
+    }
     const mail = mailer(env)
     await recordAudit(
       db,

@@ -15,7 +15,7 @@
     "dev:private": "wrangler dev -c wrangler.private.jsonc",
     "deploy:private": "npm run build:admin && wrangler deploy -c wrangler.private.jsonc --env production",
     "types": "wrangler types --strict-vars=false",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && node scripts/list-migrations.js",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote --env production",
     "db:migrate:remote:private": "wrangler d1 migrations apply DB --remote --env production -c wrangler.private.jsonc",

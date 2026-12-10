@@ -13,7 +13,9 @@
  */
 import { createAccessControl } from 'better-auth/plugins/access'
 import { defaultStatements } from 'better-auth/plugins/admin/access'
+import { or, sql } from 'drizzle-orm'
 import { hasRole } from '@codingfriend1/hono-kit'
+import { user } from '../db.js'
 
 /** Better Auth's permissions, plus this app's own. */
 export const statements = /** @type {const} */ ({
@@ -80,4 +82,17 @@ export function can(user, permissions) {
 export const grantsStaff = (role) =>
   (Array.isArray(role) ? role : String(role ?? '').split(',')).some((name) =>
     STAFF_ROLES.includes(/** @type {StaffRole} */ (String(name).trim())),
+  )
+
+/**
+ * SQL: the user has any of these roles. Better Auth stores several roles comma-separated,
+ * like `user,admin`.
+ *
+ * @param {readonly string[]} names
+ */
+export const withRole = (names) =>
+  or(
+    ...names.map(
+      (name) => sql`(',' || replace(${user.role}, ' ', '') || ',') like ${`%,${name},%`}`,
+    ),
   )
