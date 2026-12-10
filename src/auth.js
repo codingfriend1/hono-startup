@@ -4,7 +4,13 @@
  * https://www.better-auth.com/docs/reference/options
  */
 import { betterAuth } from 'better-auth'
-import { APIError, createAuthMiddleware, freshSessionMiddleware } from 'better-auth/api'
+import {
+  APIError,
+  createAuthMiddleware,
+  freshSessionMiddleware,
+  getSessionFromCtx,
+  isAPIError,
+} from 'better-auth/api'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { admin } from 'better-auth/plugins/admin'
 import { adminAc, defaultStatements } from 'better-auth/plugins/admin/access'
@@ -17,6 +23,12 @@ import { authDatabase, defineConfig, list, sendEmail } from '@codingfriend1/hono
 import { z } from 'zod'
 import * as emails from './emails.js'
 import { auditAuthEvent } from './audit/audit.js'
+import {
+  SIGN_IN_METHODS,
+  adminSessionProblem,
+  needsSudo,
+  passkeyChangeProblem,
+} from './admin/policy.js'
 
 const secrets = defineConfig({
   BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
@@ -37,6 +49,15 @@ const secrets = defineConfig({
 const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
 
 const changeEmailPaths = ['/email-otp/request-email-change', '/email-otp/change-email']
+const passkeyChangePaths = [
+  '/passkey/generate-register-options',
+  '/passkey/verify-registration',
+  '/passkey/delete-passkey',
+]
+
+/** @param {{ code: string, message: string }} problem */
+const forbidden = ({ code, message }) =>
+  APIError.fromStatus('FORBIDDEN', { code: code.toUpperCase().replaceAll('-', '_'), message })
 
 /**
  * What each role may do through the admin endpoints. Admins keep Better Auth's default
@@ -126,9 +147,16 @@ export function createAuth(c) {
       },
       additionalFields: {
         // Per-account switch for email codes and magic links. People change their own with
-        // POST /update-user; admins change anyone's with POST /admin/update-user
-        // { userId, data: { emailSignInEnabled } }. Passkeys still work when it is off.
+        // POST /update-user (with a recent sign-in, and a passkey to turn it off); admins change
+        // anyone's with POST /admin/update-user { userId, data: { emailSignInEnabled } }.
+        // Passkeys still work when it is off.
         emailSignInEnabled: { type: 'boolean', defaultValue: true, required: false },
+      },
+    },
+    session: {
+      // How each session signed in. Admin requests need `passkey`; see src/admin/policy.js.
+      additionalFields: {
+        signInMethod: { type: 'string', required: false, input: false },
       },
     },
     hooks: {
@@ -137,9 +165,63 @@ export function createAuth(c) {
       // have the person sign in again first.
       before: createAuthMiddleware(async (ctx) => {
         if (changeEmailPaths.includes(ctx.path)) await freshSessionMiddleware(ctx)
+        // Admin endpoints need a passkey sign-in, and changes a recent one. See src/admin/policy.js.
+        // The admin plugin checks the role itself.
+        if (ctx.path.startsWith('/admin/')) {
+          const current = await getSessionFromCtx(ctx)
+          if (!current) return // the admin plugin answers 401
+          const problem = adminSessionProblem(current.session, { sudo: needsSudo(ctx.path) })
+          if (problem) throw forbidden(problem)
+        }
+        /** @param {string} userId */
+        const countPasskeys = (userId) =>
+          ctx.context.adapter.count({
+            model: 'passkey',
+            where: [{ field: 'userId', value: userId }],
+          })
+        if (passkeyChangePaths.includes(ctx.path)) {
+          const current = await getSessionFromCtx(ctx)
+          if (!current) return
+          const passkeys = await countPasskeys(current.user.id)
+          const problem = passkeyChangeProblem(current.user, current.session, passkeys)
+          if (problem) throw forbidden(problem)
+          // With email sign-in off, passkeys are the only way in: keep at least one.
+          if (
+            ctx.path === '/passkey/delete-passkey' &&
+            !emailSignInAllowed(current.user) &&
+            passkeys <= 1
+          ) {
+            throw APIError.fromStatus('BAD_REQUEST', {
+              code: 'LAST_PASSKEY',
+              message: 'Add another passkey or turn email sign-in back on first',
+            })
+          }
+        }
+        // People change their own email sign-in setting with a recent sign-in, and turn it
+        // off only once they have a passkey. Admins change anyone's with /admin/update-user.
+        if (ctx.path === '/update-user' && ctx.body?.emailSignInEnabled !== undefined) {
+          await freshSessionMiddleware(ctx)
+          const current = await getSessionFromCtx(ctx)
+          if (current && ctx.body.emailSignInEnabled === false) {
+            if ((await countPasskeys(current.user.id)) === 0) {
+              throw APIError.fromStatus('BAD_REQUEST', {
+                code: 'PASSKEY_REQUIRED',
+                message: 'Add a passkey before turning off email sign-in',
+              })
+            }
+          }
+        }
       }),
-      // Records every sign-in, failure, account change, and admin action. See src/audit.
-      after: createAuthMiddleware(async (ctx) => auditAuthEvent(c, ctx)),
+      after: createAuthMiddleware(async (ctx) => {
+        // Records every sign-in, failure, account change, and admin action. See src/audit.
+        await auditAuthEvent(c, ctx)
+        // Tell people when a passkey is added, in case it wasn't them.
+        const added = ctx.context.returned
+        if (ctx.path === '/passkey/verify-registration' && added && !isAPIError(added)) {
+          const current = ctx.context.session
+          if (current) await send(current.user.email, emails.passkeyAdded({ appName: APP_NAME }))
+        }
+      }),
     },
     databaseHooks: {
       user: {
@@ -155,16 +237,20 @@ export function createAuth(c) {
       },
       session: {
         create: {
-          // Codes and links sent before email sign-in was turned off can't sign in either.
           before: async (session, ctx) => {
-            if (ctx?.path !== '/sign-in/email-otp' && ctx?.path !== '/magic-link/verify') return
-            const found = await ctx.context.internalAdapter.findUserById(session.userId)
-            if (!emailSignInAllowed(found)) {
-              throw APIError.fromStatus('FORBIDDEN', {
-                code: 'EMAIL_SIGN_IN_DISABLED',
-                message: 'Email sign-in is turned off for this account',
-              })
+            const signInMethod =
+              SIGN_IN_METHODS[/** @type {keyof typeof SIGN_IN_METHODS} */ (ctx?.path ?? '')] ?? null
+            // Codes and links sent before email sign-in was turned off can't sign in either.
+            if (ctx && (signInMethod === 'email-otp' || signInMethod === 'magic-link')) {
+              const found = await ctx.context.internalAdapter.findUserById(session.userId)
+              if (!emailSignInAllowed(found)) {
+                throw APIError.fromStatus('FORBIDDEN', {
+                  code: 'EMAIL_SIGN_IN_DISABLED',
+                  message: 'Email sign-in is turned off for this account',
+                })
+              }
             }
+            return { data: { ...session, signInMethod } }
           },
         },
       },

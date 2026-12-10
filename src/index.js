@@ -19,6 +19,7 @@ import { adapter } from './db.js'
 import { notes } from './notes/notes.routes.js'
 import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
+import { adminRoutes } from './admin/admin.routes.js'
 import { runPurge } from './retention/purge.js'
 
 const app = createRouter()
@@ -39,7 +40,8 @@ export const routes = app
   .route('/', health())
   .route('/api/auth', auth.routes())
   .route('/notes', notes)
-  .route('/admin', auditRoutes)
+  .route('/api/admin', auditRoutes)
+  .route('/api/admin', adminRoutes)
 
 app.doc31('/openapi.json', (c) => ({
   openapi: '3.1.0',
