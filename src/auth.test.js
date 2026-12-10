@@ -77,8 +77,12 @@ describe('auth', () => {
 
       const session = await app.request('/api/auth/get-session', { headers: { cookie } })
       expect((await session.json()).user.emailSignInEnabled).toBe(false)
-      // Looks sent, so the response doesn't reveal the setting, but no email goes out.
+      // Same response, so it doesn't reveal the setting, but the email has recovery steps, not a code.
       expect(await requestCode(app, 'self@example.com')).toBeUndefined()
+      const notice = app.emails.at(-1)
+      expect(notice?.to).toBe('self@example.com')
+      expect(notice?.text).toContain('reply to this email to ask for account recovery')
+      expect(notice).toMatchObject({ replyTo: 'test@example.com' })
     })
 
     it('rejects codes sent before email sign-in was turned off', async () => {
@@ -117,7 +121,7 @@ describe('auth', () => {
       expect(response.status).toBe(403)
     })
 
-    it('turns off magic links too', async () => {
+    it('sends recovery steps instead of magic links too', async () => {
       const app = await setup()
       const cookie = await app.signIn('links@example.com')
       await app.request('/api/auth/update-user', {
@@ -132,7 +136,9 @@ describe('auth', () => {
         body: JSON.stringify({ email: 'links@example.com', callbackURL: 'http://localhost/home' }),
       })
       expect(await response.json()).toEqual({ status: true })
-      expect(app.emails.length).toBe(sent)
+      expect(app.emails.length).toBe(sent + 1)
+      expect(app.emails.at(-1)?.text).toContain('reply to this email to ask for account recovery')
+      expect(app.emails.at(-1)?.text).not.toContain('/magic-link/verify')
     })
   })
 })

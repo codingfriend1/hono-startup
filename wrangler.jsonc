@@ -17,6 +17,8 @@
     "LOG_LEVEL": "debug",
     // Comma-separated emails that become admins when they first sign in.
     "ADMIN_EMAILS": "",
+    // Optional: where replies to account recovery emails go. Defaults to EMAIL_FROM.
+    // "SUPPORT_EMAIL": "support@example.com",
   },
 
   // database:start
