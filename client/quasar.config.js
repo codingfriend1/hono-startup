@@ -2,7 +2,7 @@
 import { defineConfig } from '@quasar/app-vite'
 
 export default defineConfig(() => ({
-  boot: ['temporal', 'api', 'turnstile'],
+  boot: ['temporal', 'api'],
   css: ['app.scss'],
   // Icons are imported one by one as SVG (see src/lib/icons.js), so no icon font loads.
   extras: [],
@@ -14,8 +14,8 @@ export default defineConfig(() => ({
     publicPath: '/admin/',
     vueRouterBase: '/admin/',
     distDir: 'dist/public/admin',
-    // Settings starting with ADMIN_ reach the panel's code, such as ADMIN_TURNSTILE_SITE_KEY,
-    // the Cloudflare Turnstile site key for email code sign-in in production.
+    // Settings starting with ADMIN_ reach the panel's code as import.meta.env.ADMIN_*, such as
+    // ADMIN_TURNSTILE_SITE_KEY, the Cloudflare Turnstile site key for email codes in production.
     env: { clientPrefix: 'ADMIN_' },
   },
 
