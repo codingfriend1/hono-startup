@@ -95,6 +95,19 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 After that, admins can manage roles through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
+### Turning off email sign-in for an account
+
+Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed.
+
+- **Your own account:** `POST /api/auth/update-user` with `{ "emailSignInEnabled": false }`.
+- **Someone else's (admins):** `POST /api/auth/admin/update-user` with `{ "userId": "...", "data": { "emailSignInEnabled": false } }`.
+
+Each change is logged as `email sign-in changed`, with who made it.
+
+### Adding columns to the user table
+
+`src/db.js` replaces the kit's `user` table with one that has this app's extra columns. To add another, add it there and to `user.additionalFields` in `src/auth.js`, then run `npm run db:generate`.
+
 ## Errors
 
 Throw, don't return. Every error becomes Problem Details.

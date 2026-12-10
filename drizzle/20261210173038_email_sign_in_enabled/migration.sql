@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `email_sign_in_enabled` integer DEFAULT true NOT NULL;
