@@ -121,7 +121,7 @@ describe('auth', () => {
       expect(response.status).toBe(403)
     })
 
-    it('turns off magic links too', async () => {
+    it('sends recovery steps instead of magic links too', async () => {
       const app = await setup()
       const cookie = await app.signIn('links@example.com')
       await app.request('/api/auth/update-user', {
@@ -136,7 +136,9 @@ describe('auth', () => {
         body: JSON.stringify({ email: 'links@example.com', callbackURL: 'http://localhost/home' }),
       })
       expect(await response.json()).toEqual({ status: true })
-      expect(app.emails.length).toBe(sent)
+      expect(app.emails.length).toBe(sent + 1)
+      expect(app.emails.at(-1)?.text).toContain('reply to this email to ask for account recovery')
+      expect(app.emails.at(-1)?.text).not.toContain('/magic-link/verify')
     })
   })
 })

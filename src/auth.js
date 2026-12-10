@@ -4,7 +4,7 @@
  * https://www.better-auth.com/docs/reference/options
  */
 import { betterAuth } from 'better-auth'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError } from 'better-auth/api'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
@@ -13,6 +13,7 @@ import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
 import { authDatabase, defineConfig, list, sendEmail } from '@codingfriend1/hono-kit'
 import { z } from 'zod'
+import * as emails from './emails.js'
 
 const secrets = defineConfig({
   BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
@@ -31,6 +32,8 @@ const secrets = defineConfig({
  * @param {Record<string, unknown> | null | undefined} user
  */
 const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
+
+/** @typedef {{ context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: Record<string, unknown> } | null> } } }} AuthContext */
 
 /**
  * Creates Better Auth for one request, since Workers pass env per request.
@@ -60,6 +63,22 @@ export function createAuth(c) {
     return sendEmail(c.env, email, { from: EMAIL_FROM, name: APP_NAME })
   }
 
+  /**
+   * Sends a sign-in code or link, or account recovery steps instead when email sign-in is
+   * off for the account. Either way the request gets the same response, so it doesn't
+   * reveal the setting. A code or link that isn't sent is still stored, but can't sign in
+   * (see session.create.before).
+   *
+   * @param {string} to
+   * @param {AuthContext | undefined} ctx
+   * @param {{ subject: string, text: string }} message
+   */
+  const sendSignIn = async (to, ctx, message) => {
+    const found = await ctx?.context.internalAdapter.findUserByEmail(to)
+    if (emailSignInAllowed(found?.user)) return send(to, message)
+    return send(to, { ...emails.accountRecovery({ appName: APP_NAME }), replyTo: SUPPORT_EMAIL })
+  }
+
   return betterAuth({
     appName: APP_NAME,
     baseURL: APP_URL,
@@ -77,17 +96,6 @@ export function createAuth(c) {
         // { userId, data: { emailSignInEnabled } }. Passkeys still work when it is off.
         emailSignInEnabled: { type: 'boolean', defaultValue: true, required: false },
       },
-    },
-    hooks: {
-      // When email sign-in is off, magic-link requests look sent but send nothing, so the
-      // response doesn't reveal which accounts have it off. (Code requests are handled in
-      // sendVerificationOTP below.)
-      before: createAuthMiddleware(async (ctx) => {
-        const email = ctx.body?.email
-        if (ctx.path !== '/sign-in/magic-link' || typeof email !== 'string') return
-        const found = await ctx.context.internalAdapter.findUserByEmail(email.toLowerCase())
-        if (!emailSignInAllowed(found?.user)) return ctx.json({ status: true })
-      }),
     },
     databaseHooks: {
       user: {
@@ -133,37 +141,22 @@ export function createAuth(c) {
     plugins: [
       // A 6-digit code by email. Good for mobile apps and any device.
       emailOTP({
-        expiresIn: 300,
+        expiresIn: emails.SIGN_IN_MINUTES * 60,
         // Store only a hash of the code, so a database leak doesn't expose live codes.
         storeOTP: 'hashed',
-        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-          const found =
-            type === 'sign-in' ? await ctx?.context.internalAdapter.findUserByEmail(email) : null
-          // Email sign-in is off for this account: send account recovery steps, not the code.
-          // The code is still stored, but can't sign in (see session.create.before above).
-          if (!emailSignInAllowed(found?.user)) {
-            return send(email, {
-              subject: `Your ${APP_NAME} sign-in request`,
-              replyTo: SUPPORT_EMAIL,
-              text: `Someone asked for a sign-in code for your ${APP_NAME} account, but sign-in codes are turned off for it.\n\nIf you've lost your passkeys and need to get back in, reply to this email to ask for account recovery. An account representative needs to confirm that the request is genuine before they can send you a sign-in code.\n\nIf you didn't ask for this, you can ignore this email.`,
-            })
-          }
-          return send(email, {
-            subject: `Your ${APP_NAME} sign-in code`,
-            text: `Your sign-in code is ${otp}\n\nIt expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
-          })
+        sendVerificationOTP: ({ email, otp, type }, ctx) => {
+          const message = emails.signInCode({ appName: APP_NAME, otp })
+          // Only sign-in codes depend on the setting; other code types don't sign in.
+          return type === 'sign-in' ? sendSignIn(email, ctx, message) : send(email, message)
         },
       }),
       // A one-click link by email. The link signs in, then redirects to the
       // callbackURL the frontend passed, which must be in ALLOWED_ORIGINS.
       magicLink({
-        expiresIn: 300,
+        expiresIn: emails.SIGN_IN_MINUTES * 60,
         storeToken: 'hashed',
-        sendMagicLink: ({ email, url }) =>
-          send(email, {
-            subject: `Sign in to ${APP_NAME}`,
-            text: `Sign in to ${APP_NAME}:\n\n${url}\n\nThe link expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
-          }),
+        sendMagicLink: ({ email, url }, ctx) =>
+          sendSignIn(email, ctx, emails.magicLink({ appName: APP_NAME, url })),
       }),
       // Roles, bans, and impersonation. Protect routes with requireAuth('admin').
       admin({ adminRoles: ['admin'], defaultRole: 'user' }),

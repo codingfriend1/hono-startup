@@ -1,0 +1,32 @@
+/**
+ * Wording of the emails that sign-in sends. Each function returns one email's subject and
+ * text. Change the wording here; src/auth.js decides when each one is sent.
+ */
+
+/** How long sign-in codes and magic links last. */
+export const SIGN_IN_MINUTES = 5
+
+const ignore = "If you didn't ask for it, you can ignore this email."
+
+/** @param {{ appName: string, otp: string }} values */
+export const signInCode = ({ appName, otp }) => ({
+  subject: `Your ${appName} sign-in code`,
+  text: `Your sign-in code is ${otp}\n\nIt expires in ${SIGN_IN_MINUTES} minutes. ${ignore}`,
+})
+
+/** @param {{ appName: string, url: string }} values */
+export const magicLink = ({ appName, url }) => ({
+  subject: `Sign in to ${appName}`,
+  text: `Sign in to ${appName}:\n\n${url}\n\nThe link expires in ${SIGN_IN_MINUTES} minutes. ${ignore}`,
+})
+
+/**
+ * Sent instead of a code or link when email sign-in is turned off for the account.
+ * Replies go to SUPPORT_EMAIL.
+ *
+ * @param {{ appName: string }} values
+ */
+export const accountRecovery = ({ appName }) => ({
+  subject: `Your ${appName} sign-in request`,
+  text: `Someone asked to sign in to your ${appName} account by email, but email sign-in is turned off for it.\n\nIf you've lost your passkeys and need to get back in, reply to this email to ask for account recovery. An account representative needs to confirm that the request is genuine before they can send you a sign-in code.\n\n${ignore}`,
+})
