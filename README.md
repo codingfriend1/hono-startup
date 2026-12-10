@@ -97,7 +97,7 @@ After that, admins can manage roles through Better Auth's admin endpoints, such 
 
 ### Turning off email sign-in for an account
 
-Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code or magic-link request sends an email without a code or link that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on, and the person asks for a code again. The wording of every sign-in email is in `src/emails.js`.
+Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code or magic-link request sends an email without a code or link that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on (through the endpoint above, or `npm run enable-email-sign-in -- them@example.com`, adding `--remote` for production D1), and the person asks for a code again. The wording of every sign-in email is in `src/emails.js`.
 
 - **Your own account:** `POST /api/auth/update-user` with `{ "emailSignInEnabled": false }`.
 - **Someone else's (admins):** `POST /api/auth/admin/update-user` with `{ "userId": "...", "data": { "emailSignInEnabled": false } }`.
@@ -187,16 +187,17 @@ Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in product
 
 ## Scripts
 
-| Script                        | Does                                         |
-| ----------------------------- | -------------------------------------------- |
-| `npm run dev`                 | Local server with live reload                |
-| `npm test`                    | Run tests                                    |
-| `npm run check`               | Lint, type check, and test                   |
-| `npm run format`              | Format with Prettier                         |
-| `npm run db:generate`         | Create a migration from table changes        |
-| `npm run make-admin -- email` | Give an existing user the admin role         |
-| `npm run types`               | Regenerate `Env` types from `wrangler.jsonc` |
-| `npm run deploy`              | Deploy to Cloudflare                         |
+| Script                                  | Does                                         |
+| --------------------------------------- | -------------------------------------------- |
+| `npm run dev`                           | Local server with live reload                |
+| `npm test`                              | Run tests                                    |
+| `npm run check`                         | Lint, type check, and test                   |
+| `npm run format`                        | Format with Prettier                         |
+| `npm run db:generate`                   | Create a migration from table changes        |
+| `npm run make-admin -- email`           | Give an existing user the admin role         |
+| `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
+| `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
+| `npm run deploy`                        | Deploy to Cloudflare                         |
 
 ## Adding more later
 
