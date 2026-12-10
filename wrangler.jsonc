@@ -39,6 +39,15 @@
   ],
   // database:end
 
+  // The admin panel (client/), built by `npm run build:admin`. Its hashed files under
+  // /admin/assets are served straight from Cloudflare; every other request runs the Worker,
+  // which serves the panel's page for /admin/* (src/admin/panel.js).
+  "assets": {
+    "directory": "./client/dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/admin/assets/*"],
+  },
+
   // Cloudflare Email Service. Simulated locally; emails are logged to the console.
   "send_email": [{ "name": "EMAIL" }],
 

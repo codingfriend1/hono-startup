@@ -11,19 +11,22 @@
   "scripts": {
     "setup": "node scripts/setup.js",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --env production",
+    "deploy": "npm run build:admin && wrangler deploy --env production",
     "types": "wrangler types --strict-vars=false",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote --env production",
     "make-admin": "node scripts/make-admin.js",
     "enable-email-sign-in": "node scripts/enable-email-sign-in.js",
-    "test": "vitest run",
+    "test": "vitest run && npm test -w client",
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc -p jsconfig.json",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "typecheck": "tsc -p jsconfig.json && npm run typecheck -w client",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "dev:admin": "npm run dev -w client",
+    "build:admin": "npm run build -w client",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.30",
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "drizzle-kit": "^1.0.0-rc.6",
     "eslint": "^10.16.0",
@@ -44,5 +48,8 @@
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.172.1"
-  }
+  },
+  "workspaces": [
+    "client"
+  ]
 }

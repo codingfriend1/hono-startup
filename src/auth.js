@@ -278,8 +278,13 @@ export function createAuth(c) {
       // Roles and bans, with the permissions in `roles` above. Protect routes with
       // requireAuth('admin').
       admin({ ac, roles, adminRoles: ['admin'], defaultRole: 'user' }),
-      // Set rpID to your root domain to share passkeys across subdomains.
-      passkey({ rpID: new URL(APP_URL).hostname, rpName: APP_NAME, origin: ALLOWED_ORIGINS }),
+      // Set rpID to your root domain to share passkeys across subdomains. Passkeys work on
+      // the API's own origin too, where the admin panel lives (/admin).
+      passkey({
+        rpID: new URL(APP_URL).hostname,
+        rpName: APP_NAME,
+        origin: [...new Set([new URL(APP_URL).origin, ...ALLOWED_ORIGINS])],
+      }),
       // Bot check on the forms that send email.
       ...(TURNSTILE_SECRET_KEY
         ? [

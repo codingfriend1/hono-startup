@@ -23,10 +23,12 @@ export const routes = app
   .route('/', health())
   .route('/api/auth', auth.routes())
   .route('/notes', notes)
-  .route('/admin', auditRoutes)
+  .route('/api/admin', auditRoutes)
+  .route('/api/admin', adminRoutes)
 
 app.doc31('/openapi.json', ...)
 app.get('/docs', apiReference())
+app.route('/admin', panel) // the admin panel, from client/
 
 app.onError(onError())
 app.notFound(notFound())
@@ -43,6 +45,7 @@ Out of the box:
 - **OpenAPI docs** at `/docs`, generated from your routes.
 - **Typed client.** Frontends get autocomplete for every route through Hono's `hc`.
 - **Production basics**: request IDs, JSON logs, security headers, CORS, body limits, edge rate limiting, and health checks.
+- **Admin panel** at `/admin`: a Quasar app for managing users and reading the audit log, served by the same Worker.
 - **Tests** with Vitest on a real in-memory database. No Cloudflare account needed.
 
 ## Quick start
@@ -72,8 +75,11 @@ src/
     notes.routes.js     Routes
     notes.test.js       Tests
   audit/                Audit log of sign-ins, admin actions, and changes
+  admin/                Admin API (/api/admin), admin sign-in policy, and the /admin page
   retention/            Daily cleanup of expired data
 test/setup.js           Test app on an in-memory database
+client/                 Admin panel (Quasar, Vue, Pinia), an npm workspace
+e2e/                    Playwright test of the admin panel against wrangler dev
 drizzle/                Generated migrations
 wrangler.jsonc          Cloudflare settings and bindings
 ```
@@ -97,7 +103,7 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 - **New accounts:** list the emails in `ADMIN_EMAILS` in `wrangler.jsonc`, such as `"ADMIN_EMAILS": "you@example.com"`. Those people get the admin role the first time they sign in.
 - **Existing accounts:** run `npm run make-admin -- you@example.com` for the local database, and add `--remote` for production D1. On Neon, set `DATABASE_URL` first.
 
-After that, admins can manage roles through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
+After that, admins manage people in the admin panel at `/admin`, or through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
 ### What admins can do
 
@@ -120,7 +126,7 @@ People delete their own account with `POST /api/auth/delete-user` and `{ "callba
 
 Every sign-in (and failed sign-in), sign-out, email change, account deletion, and admin action is recorded in the `audit_log` table, along with every change a signed-in user makes, every request by an admin, and every request refused with 403. Each row has who did it, the user it affected, the outcome, the IP address, and the request ID. Codes, tokens, and passkey responses are never recorded. Reads of a user's own data are logged to Workers Logs as `activity`, without a database write.
 
-Admins read the log at `GET /admin/audit-log`, newest first, filtered by `actorId`, `targetId`, or `outcome`. Each entry is also written to Workers Logs as an `audit` line, at `warn` for failures, denials, and admin actions, so you can set alerts on them. Workers Logs keep 7 days, so for longer retention send them to storage with [Logpush](https://developers.cloudflare.com/workers/observability/logs/logpush/). The code is in `src/audit`.
+Admins read the log in the admin panel, or at `GET /api/admin/audit-log`, newest first, filtered by `actorId`, `targetId`, `userId` (everything involving one person, including failed sign-ins on their email), `outcome`, `action` and `exclude` (action prefixes), `q` (email, IP address, or request ID), and `from`/`to`. Each entry is also written to Workers Logs as an `audit` line, at `warn` for failures, denials, and admin actions, so you can set alerts on them. Workers Logs keep 7 days, so for longer retention send them to storage with [Logpush](https://developers.cloudflare.com/workers/observability/logs/logpush/). The code is in `src/audit`.
 
 ## Data retention
 
@@ -133,6 +139,23 @@ Signed-in users change their email with a code sent to the new address: `POST /a
 ### Adding columns to the user table
 
 `src/db.js` replaces the kit's `user` table with one that has this app's extra columns. To add another, add it there and to `user.additionalFields` in `src/auth.js`, then run `npm run db:generate`.
+
+## Admin panel
+
+`client/` is the admin panel: Quasar, Vue, and Pinia in plain JavaScript, with sign-in from [better-auth-quasar](https://github.com/codingfriend1/better-auth-quasar). The Worker serves it at `/admin` from static assets, so it shares the API's origin and cookies, and its page gets a strict Content Security Policy.
+
+- **Overview:** accounts, sign-ins, failed sign-ins, and recent admin changes.
+- **Users:** search and filter by role, status, and email sign-in. Each person's panel shows their sign-in history, failed attempts on their email, passkeys, devices, and full activity, with ban, unban, role, email-code, sign-out, and delete actions.
+- **Audit log:** filter by outcome, kind, date, email, IP, or request ID, and download CSV.
+- **Ctrl K** finds a user from anywhere.
+
+Admin access is stricter than a normal sign-in, and the server enforces it:
+
+- **Passkeys only.** An admin's session must come from a passkey. An email code only lets a new admin add their first passkey. The server records how each session signed in (`session.signInMethod`).
+- **Sudo mode.** Changes such as bans and role changes need a passkey sign-in from the last 15 minutes. The panel asks for the passkey again when needed and retries.
+- **Passkey changes** need a recent sign-in too, and the account owner gets an email when one is added.
+
+Run it locally with `npm run dev` in one terminal and `npm run dev:admin` in another, then open http://localhost:9000/admin/. To try it as the Worker serves it, run `npm run build:admin` and open http://localhost:8787/admin/. In production, set `ADMIN_TURNSTILE_SITE_KEY` when building so the sign-in form sends Turnstile tokens: `ADMIN_TURNSTILE_SITE_KEY=0x... npm run deploy`.
 
 ## Errors
 
@@ -219,14 +242,17 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 | Script                                  | Does                                         |
 | --------------------------------------- | -------------------------------------------- |
 | `npm run dev`                           | Local server with live reload                |
-| `npm test`                              | Run tests                                    |
+| `npm test`                              | Run server and admin panel unit tests        |
+| `npm run test:e2e`                      | Playwright test of the admin panel           |
+| `npm run dev:admin`                     | Admin panel with hot reload on port 9000     |
+| `npm run build:admin`                   | Build the admin panel into `client/dist`     |
 | `npm run check`                         | Lint, type check, and test                   |
 | `npm run format`                        | Format with Prettier                         |
 | `npm run db:generate`                   | Create a migration from table changes        |
 | `npm run make-admin -- email`           | Give an existing user the admin role         |
 | `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
 | `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
-| `npm run deploy`                        | Deploy `env.production` to Cloudflare        |
+| `npm run deploy`                        | Build the admin panel and deploy production  |
 
 ## Adding more later
 

@@ -1,0 +1,83 @@
+import { expect, test } from '@playwright/test'
+import { codeFrom, signUp } from './helpers.js'
+
+/**
+ * The admin journey end to end: first sign-in with an email code, adding a passkey, then
+ * managing a user and finding it all in the audit log. The browser's passkeys come from a
+ * virtual authenticator, so no device is needed.
+ */
+test('an admin signs in with a passkey, bans and unbans someone, and audits it', async ({
+  page,
+  request,
+}) => {
+  await signUp(request, 'ada@example.com')
+  await signUp(request, 'bob@example.com', { failFirst: true })
+
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+
+  // First sign-in: an email code, then a passkey, which admin access needs.
+  await page.goto('/admin/')
+  await expect(page).toHaveURL(/\/admin\/sign-in/)
+  await page.getByLabel('Email').fill('admin@example.com')
+  const adminCode = await codeFrom('admin@example.com', () =>
+    page.getByRole('button', { name: 'Continue', exact: true }).click(),
+  )
+  // A full code submits itself.
+  await page.getByRole('textbox', { name: 'Passcode' }).fill(adminCode)
+  await page.getByRole('button', { name: 'Create passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Use your passkey' })).toBeVisible()
+  await page.getByRole('button', { name: 'Use passkey' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await expect(page.getByText('3 accounts')).toBeVisible()
+
+  // Find Bob and ban him.
+  await page.getByRole('link', { name: 'Users' }).click()
+  await page.getByLabel('Search users').fill('bob')
+  await page.getByRole('link', { name: 'bob@example.com' }).click()
+  const panel = page.getByRole('region', { name: 'User bob@example.com' })
+  await expect(panel.getByText('Failed attempts, 30 days')).toBeVisible()
+  await panel.getByRole('button', { name: 'Ban' }).click()
+  await page.getByLabel('Reason').fill('Spam')
+  await page.getByRole('button', { name: 'Ban', exact: true }).last().click()
+  await expect(page.getByText('Banned bob@example.com')).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Banned' })).toBeVisible()
+
+  await panel.getByRole('button', { name: 'Unban' }).click()
+  await expect(page.getByText('Unbanned bob@example.com')).toBeVisible()
+
+  // His activity shows the ban, the unban, and the failed sign-in.
+  await expect(panel.getByText('Unbanned a user')).toBeVisible()
+  await panel.getByRole('tab', { name: 'Failed', exact: true }).click()
+  await expect(panel.getByText('Email code sign-in failed')).toBeVisible()
+
+  // And so does the audit log.
+  await panel.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click()
+  await page.getByLabel('Search the audit log').fill('bob@example.com')
+  await expect(page.getByText('Banned a user').first()).toBeVisible()
+})
+
+test("someone who isn't an admin can't get in", async ({ page, request }) => {
+  await signUp(request, 'carol@example.com')
+  await page.goto('/admin/sign-in')
+  await page.getByLabel('Email').fill('carol@example.com')
+  const carolCode = await codeFrom('carol@example.com', () =>
+    page.getByRole('button', { name: 'Continue', exact: true }).click(),
+  )
+  // A full code submits itself.
+  await page.getByRole('textbox', { name: 'Passcode' }).fill(carolCode)
+  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await expect(page.getByRole('heading', { name: "This account isn't an admin" })).toBeVisible()
+})

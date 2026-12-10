@@ -22,7 +22,7 @@ import {
 import { createRouter, problems } from '@codingfriend1/hono-kit'
 import { passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
-import { requireAdmin } from './policy.js'
+import { SUDO_MINUTES, requireAdmin } from './policy.js'
 
 const SIGN_IN_ACTIONS = [
   'auth /sign-in/email-otp',
@@ -50,6 +50,11 @@ const UserSummary = z
   .openapi('UserSummary')
 
 const UserDetail = UserSummary.extend({
+  signIns: z.object({
+    lastAt: z.iso.datetime().nullable().openapi({ description: 'Latest successful sign-in' }),
+    last30Days: z.number(),
+    failedLast30Days: z.number().openapi({ description: 'Failed attempts on their email' }),
+  }),
   passkeyList: z.array(
     z.object({
       id: z.string(),
@@ -179,7 +184,39 @@ const stats = createRoute({
   },
 })
 
+const info = createRoute({
+  method: 'get',
+  path: '/info',
+  tags: ['Admin'],
+  summary: 'The app the panel is managing',
+  middleware: requireAdmin(),
+  responses: {
+    200: {
+      description: 'App name, environment, and how long sudo mode lasts',
+      content: {
+        'application/json': {
+          schema: z.object({
+            appName: z.string(),
+            environment: z.string(),
+            sudoMinutes: z.number(),
+          }),
+        },
+      },
+    },
+  },
+})
+
 export const adminRoutes = createRouter()
+  .openapi(info, (c) =>
+    c.json(
+      {
+        appName: c.var.config.APP_NAME,
+        environment: c.var.config.ENVIRONMENT,
+        sudoMinutes: SUDO_MINUTES,
+      },
+      200,
+    ),
+  )
   .openapi(listUsers, async (c) => {
     const { q, role, status, emailSignIn, sort, order, limit, offset } = c.req.valid('query')
     const pattern = q ? `%${q.toLowerCase().replace(/[\\%_]/g, '\\$&')}%` : undefined
@@ -216,7 +253,10 @@ export const adminRoutes = createRouter()
       .from(user)
       .where(eq(user.id, id))
     if (!row) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
-    const [passkeys, sessions] = await Promise.all([
+    const month = new Date(Date.now() - 30 * 24 * 60 * 60_000)
+    const signIn = inArray(auditLog.action, SIGN_IN_ACTIONS)
+    const attempted = sql`cast(${auditLog.details} as text) like ${`%"email":${JSON.stringify(row.email)}%`}`
+    const [passkeys, sessions, [last], [recent], [failed]] = await Promise.all([
       c.var.db
         .select()
         .from(passkey)
@@ -227,10 +267,38 @@ export const adminRoutes = createRouter()
         .from(session)
         .where(and(eq(session.userId, id), gt(session.expiresAt, new Date())))
         .orderBy(desc(session.updatedAt)),
+      c.var.db
+        .select({ at: auditLog.createdAt })
+        .from(auditLog)
+        .where(and(signIn, eq(auditLog.actorId, id), eq(auditLog.outcome, 'success')))
+        .orderBy(desc(auditLog.id))
+        .limit(1),
+      c.var.db
+        .select({ n: count() })
+        .from(auditLog)
+        .where(
+          and(
+            signIn,
+            eq(auditLog.actorId, id),
+            eq(auditLog.outcome, 'success'),
+            gte(auditLog.createdAt, month),
+          ),
+        ),
+      c.var.db
+        .select({ n: count() })
+        .from(auditLog)
+        .where(
+          and(signIn, attempted, eq(auditLog.outcome, 'failure'), gte(auditLog.createdAt, month)),
+        ),
     ])
     return c.json(
       {
         ...toSummary(row),
+        signIns: {
+          lastAt: iso(last?.at),
+          last30Days: recent.n,
+          failedLast30Days: failed.n,
+        },
         passkeyList: passkeys.map((p) => ({
           id: p.id,
           name: p.name,

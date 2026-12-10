@@ -129,11 +129,18 @@ describe('GET /api/admin/users', () => {
 
 describe('GET /api/admin/users/:id', () => {
   it('shows a user with passkeys and sessions, without session tokens', async () => {
-    const { get, idOf } = await withPeople()
+    const { get, idOf, request } = await withPeople()
+    await request('/api/auth/sign-in/email-otp', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ email: 'ada@example.com', otp: '000000' }),
+    })
     const ada = await body(await get(`/api/admin/users/${idOf('ada@example.com')}`))
     expect(ada.passkeyList).toMatchObject([{ name: 'Test key', backedUp: true }])
     expect(ada.sessions).toHaveLength(1)
     expect(ada.sessions[0]).toMatchObject({ signInMethod: 'email-otp' })
+    expect(ada.signIns).toMatchObject({ last30Days: 1, failedLast30Days: 1 })
+    expect(ada.signIns.lastAt).toMatch(/^\d{4}-/)
     expect(JSON.stringify(ada)).not.toContain('token')
   })
 
@@ -146,6 +153,17 @@ describe('GET /api/admin/users/:id', () => {
   it('answers 404 for an unknown id', async () => {
     const { get } = await withPeople()
     expect((await get('/api/admin/users/nobody')).status).toBe(404)
+  })
+})
+
+describe('GET /api/admin/info', () => {
+  it('names the app and its environment', async () => {
+    const { get } = await withPeople()
+    expect(await body(await get('/api/admin/info'))).toEqual({
+      appName: 'Test App',
+      environment: 'test',
+      sudoMinutes: 15,
+    })
   })
 })
 
@@ -188,7 +206,12 @@ describe('GET /api/admin/audit-log', () => {
     expect(aboutBob.map((/** @type {any} */ e) => e.action)).toEqual([
       'auth /admin/ban-user',
       'auth /sign-in/email-otp',
+      'auth /email-otp/send-verification-otp',
     ])
+
+    // Attempts on someone's email while signed out count as their activity too.
+    const aboutAda = await entries(`userId=${idOf('ada@example.com')}&outcome=failure`)
+    expect(aboutAda).toMatchObject([{ action: 'auth /sign-in/email-otp', actorId: null }])
 
     // A failed sign-in has no actor, but is found by the email it tried.
     const ada = await entries('q=ADA@example')
@@ -197,6 +220,12 @@ describe('GET /api/admin/audit-log', () => {
       'auth /sign-in/email-otp success',
       'auth /email-otp/send-verification-otp success',
     ])
+
+    const withoutViews = await entries('exclude=GET%20/api/admin')
+    expect(withoutViews.some((/** @type {any} */ e) => e.action.startsWith('GET /api/admin'))).toBe(
+      false,
+    )
+    expect(withoutViews.length).toBeGreaterThan(0)
 
     const future = new Date(Date.now() + 60_000).toISOString()
     expect(await entries(`from=${future}`)).toEqual([])

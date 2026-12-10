@@ -20,6 +20,7 @@ import { notes } from './notes/notes.routes.js'
 import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
 import { adminRoutes } from './admin/admin.routes.js'
+import { panel } from './admin/panel.js'
 import { runPurge } from './retention/purge.js'
 
 const app = createRouter()
@@ -48,6 +49,7 @@ app.doc31('/openapi.json', (c) => ({
   info: { title: c.var.config.APP_NAME, version: '1.0.0' },
 }))
 app.get('/docs', apiReference())
+app.route('/admin', panel) // the admin panel's pages, built from client/
 
 app.onError(onError())
 app.notFound(notFound())
