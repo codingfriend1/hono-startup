@@ -97,7 +97,7 @@ After that, admins can manage roles through Better Auth's admin endpoints, such 
 
 ### Turning off email sign-in for an account
 
-Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed.
+Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code request sends an email without a code that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on, and the person asks for a code again.
 
 - **Your own account:** `POST /api/auth/update-user` with `{ "emailSignInEnabled": false }`.
 - **Someone else's (admins):** `POST /api/auth/admin/update-user` with `{ "userId": "...", "data": { "emailSignInEnabled": false } }`.

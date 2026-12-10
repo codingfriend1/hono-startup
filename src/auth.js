@@ -20,6 +20,9 @@ const secrets = defineConfig({
   TURNSTILE_SECRET_KEY: z.string().optional(),
   // Comma-separated. These people become admins when their account is created.
   ADMIN_EMAILS: list().optional(),
+  // Where replies to account recovery emails go. Defaults to EMAIL_FROM, so set it if that
+  // address isn't read.
+  SUPPORT_EMAIL: z.email().optional(),
 })
 
 /**
@@ -36,18 +39,25 @@ const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
  */
 export function createAuth(c) {
   const { APP_NAME, APP_URL, ALLOWED_ORIGINS, ENVIRONMENT } = c.var.config
-  const { BETTER_AUTH_SECRET, EMAIL_FROM, TURNSTILE_SECRET_KEY, ADMIN_EMAILS = [] } = secrets(c.env)
+  const {
+    BETTER_AUTH_SECRET,
+    EMAIL_FROM,
+    TURNSTILE_SECRET_KEY,
+    ADMIN_EMAILS = [],
+    SUPPORT_EMAIL = EMAIL_FROM,
+  } = secrets(c.env)
   const admins = ADMIN_EMAILS.map((email) => email.toLowerCase())
   if (ENVIRONMENT === 'production' && !TURNSTILE_SECRET_KEY) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
   }
 
-  /** @param {string} to @param {{ subject: string, text: string }} message */
+  /** @param {string} to @param {{ subject: string, text: string, replyTo?: string }} message */
   const send = (to, message) => {
     // In development, print sign-in emails so codes and links show in the terminal.
     if (ENVIRONMENT === 'development')
       console.log(`\n📧 ${to}: ${message.subject}\n\n${message.text}\n`)
-    return sendEmail(c.env, { to, ...message }, { from: EMAIL_FROM, name: APP_NAME })
+    const email = { to, ...message } // the Email binding also takes replyTo
+    return sendEmail(c.env, email, { from: EMAIL_FROM, name: APP_NAME })
   }
 
   return betterAuth({
@@ -69,18 +79,14 @@ export function createAuth(c) {
       },
     },
     hooks: {
-      // When email sign-in is off, requests for a code or link look sent but send nothing,
-      // so the response doesn't reveal which accounts have it off.
+      // When email sign-in is off, magic-link requests look sent but send nothing, so the
+      // response doesn't reveal which accounts have it off. (Code requests are handled in
+      // sendVerificationOTP below.)
       before: createAuthMiddleware(async (ctx) => {
-        const isCodeRequest =
-          ctx.path === '/email-otp/send-verification-otp' && ctx.body?.type === 'sign-in'
         const email = ctx.body?.email
-        if ((!isCodeRequest && ctx.path !== '/sign-in/magic-link') || typeof email !== 'string')
-          return
+        if (ctx.path !== '/sign-in/magic-link' || typeof email !== 'string') return
         const found = await ctx.context.internalAdapter.findUserByEmail(email.toLowerCase())
-        if (!emailSignInAllowed(found?.user)) {
-          return ctx.json(isCodeRequest ? { success: true } : { status: true })
-        }
+        if (!emailSignInAllowed(found?.user)) return ctx.json({ status: true })
       }),
     },
     databaseHooks: {
@@ -130,11 +136,23 @@ export function createAuth(c) {
         expiresIn: 300,
         // Store only a hash of the code, so a database leak doesn't expose live codes.
         storeOTP: 'hashed',
-        sendVerificationOTP: ({ email, otp }) =>
-          send(email, {
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          const found =
+            type === 'sign-in' ? await ctx?.context.internalAdapter.findUserByEmail(email) : null
+          // Email sign-in is off for this account: send account recovery steps, not the code.
+          // The code is still stored, but can't sign in (see session.create.before above).
+          if (!emailSignInAllowed(found?.user)) {
+            return send(email, {
+              subject: `Your ${APP_NAME} sign-in request`,
+              replyTo: SUPPORT_EMAIL,
+              text: `Someone asked for a sign-in code for your ${APP_NAME} account, but sign-in codes are turned off for it.\n\nIf you've lost your passkeys and need to get back in, reply to this email to ask for account recovery. An account representative needs to confirm that the request is genuine before they can send you a sign-in code.\n\nIf you didn't ask for this, you can ignore this email.`,
+            })
+          }
+          return send(email, {
             subject: `Your ${APP_NAME} sign-in code`,
             text: `Your sign-in code is ${otp}\n\nIt expires in 5 minutes. If you didn't ask for it, you can ignore this email.`,
-          }),
+          })
+        },
       }),
       // A one-click link by email. The link signs in, then redirects to the
       // callbackURL the frontend passed, which must be in ALLOWED_ORIGINS.
