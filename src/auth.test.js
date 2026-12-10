@@ -44,4 +44,95 @@ describe('auth', () => {
     })
     expect(response.headers.get('content-type')).toContain('application/problem+json')
   })
+
+  describe('emailSignInEnabled', () => {
+    /** @param {Awaited<ReturnType<typeof setup>>} app @param {string} email */
+    const requestCode = async ({ request, emails }, email) => {
+      const sent = emails.length
+      const response = await request('/api/auth/email-otp/send-verification-otp', {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ email, type: 'sign-in' }),
+      })
+      expect(await response.json()).toEqual({ success: true })
+      return emails.length > sent ? emails.at(-1)?.text.match(/\d{6}/)?.[0] : undefined
+    }
+    /** @param {Awaited<ReturnType<typeof setup>>} app @param {string} email @param {string} otp */
+    const useCode = ({ request }, email, otp) =>
+      request('/api/auth/sign-in/email-otp', {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ email, otp }),
+      })
+
+    it('lets people turn email sign-in off for their own account', async () => {
+      const app = await setup()
+      const cookie = await app.signIn('self@example.com')
+      const update = await app.request('/api/auth/update-user', {
+        method: 'POST',
+        headers: { ...json, cookie },
+        body: JSON.stringify({ emailSignInEnabled: false }),
+      })
+      expect(update.status).toBe(200)
+
+      const session = await app.request('/api/auth/get-session', { headers: { cookie } })
+      expect((await session.json()).user.emailSignInEnabled).toBe(false)
+      // Looks sent, so the response doesn't reveal the setting, but no email goes out.
+      expect(await requestCode(app, 'self@example.com')).toBeUndefined()
+    })
+
+    it('rejects codes sent before email sign-in was turned off', async () => {
+      const app = await setup({ ADMIN_EMAILS: 'boss@example.com' })
+      const admin = await app.signIn('boss@example.com')
+      await app.signIn('late@example.com')
+      const otp = (await requestCode(app, 'late@example.com')) ?? ''
+
+      const users = await app.request('/api/auth/admin/list-users', { headers: { cookie: admin } })
+      const { id } = (await users.json()).users.find(
+        (/** @type {{ email: string }} */ u) => u.email === 'late@example.com',
+      )
+      const setEnabled = (/** @type {boolean} */ emailSignInEnabled) =>
+        app.request('/api/auth/admin/update-user', {
+          method: 'POST',
+          headers: { ...json, cookie: admin },
+          body: JSON.stringify({ userId: id, data: { emailSignInEnabled } }),
+        })
+
+      expect((await setEnabled(false)).status).toBe(200)
+      expect((await useCode(app, 'late@example.com', otp)).status).toBe(403)
+
+      expect((await setEnabled(true)).status).toBe(200)
+      const fresh = (await requestCode(app, 'late@example.com')) ?? ''
+      expect((await useCode(app, 'late@example.com', fresh)).status).toBe(200)
+    })
+
+    it('does not let non-admins change other accounts', async () => {
+      const app = await setup()
+      const cookie = await app.signIn('plain@example.com')
+      const response = await app.request('/api/auth/admin/update-user', {
+        method: 'POST',
+        headers: { ...json, cookie },
+        body: JSON.stringify({ userId: 'someone', data: { emailSignInEnabled: false } }),
+      })
+      expect(response.status).toBe(403)
+    })
+
+    it('turns off magic links too', async () => {
+      const app = await setup()
+      const cookie = await app.signIn('links@example.com')
+      await app.request('/api/auth/update-user', {
+        method: 'POST',
+        headers: { ...json, cookie },
+        body: JSON.stringify({ emailSignInEnabled: false }),
+      })
+      const sent = app.emails.length
+      const response = await app.request('/api/auth/sign-in/magic-link', {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ email: 'links@example.com', callbackURL: 'http://localhost/home' }),
+      })
+      expect(await response.json()).toEqual({ status: true })
+      expect(app.emails.length).toBe(sent)
+    })
+  })
 })

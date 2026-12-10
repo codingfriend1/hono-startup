@@ -4,6 +4,7 @@
  * https://www.better-auth.com/docs/reference/options
  */
 import { betterAuth } from 'better-auth'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
@@ -20,6 +21,13 @@ const secrets = defineConfig({
   // Comma-separated. These people become admins when their account is created.
   ADMIN_EMAILS: list().optional(),
 })
+
+/**
+ * Whether email codes and magic links may sign in to this user. New users may.
+ *
+ * @param {Record<string, unknown> | null | undefined} user
+ */
+const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
 
 /**
  * Creates Better Auth for one request, since Workers pass env per request.
@@ -52,6 +60,29 @@ export function createAuth(c) {
     rateLimit: { enabled: ENVIRONMENT !== 'test', storage: 'database' },
     // Cloudflare puts the client's real IP in this header.
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
+    user: {
+      additionalFields: {
+        // Per-account switch for email codes and magic links. People change their own with
+        // POST /update-user; admins change anyone's with POST /admin/update-user
+        // { userId, data: { emailSignInEnabled } }. Passkeys still work when it is off.
+        emailSignInEnabled: { type: 'boolean', defaultValue: true, required: false },
+      },
+    },
+    hooks: {
+      // When email sign-in is off, requests for a code or link look sent but send nothing,
+      // so the response doesn't reveal which accounts have it off.
+      before: createAuthMiddleware(async (ctx) => {
+        const isCodeRequest =
+          ctx.path === '/email-otp/send-verification-otp' && ctx.body?.type === 'sign-in'
+        const email = ctx.body?.email
+        if ((!isCodeRequest && ctx.path !== '/sign-in/magic-link') || typeof email !== 'string')
+          return
+        const found = await ctx.context.internalAdapter.findUserByEmail(email.toLowerCase())
+        if (!emailSignInAllowed(found?.user)) {
+          return ctx.json(isCodeRequest ? { success: true } : { status: true })
+        }
+      }),
+    },
     databaseHooks: {
       user: {
         create: {
@@ -62,6 +93,34 @@ export function createAuth(c) {
             admins.includes(user.email.toLowerCase())
               ? { data: { ...user, role: 'admin' } }
               : undefined,
+        },
+        update: {
+          // Audit trail: who turned email sign-in on or off for whom.
+          after: async (user, ctx) => {
+            const body = ctx?.body ?? {}
+            if ('emailSignInEnabled' in body || 'emailSignInEnabled' in (body.data ?? {})) {
+              c.var.logger.info('email sign-in changed', {
+                userId: user.id,
+                enabled: user.emailSignInEnabled,
+                changedBy: ctx?.context.session?.user.id,
+              })
+            }
+          },
+        },
+      },
+      session: {
+        create: {
+          // Codes and links sent before email sign-in was turned off can't sign in either.
+          before: async (session, ctx) => {
+            if (ctx?.path !== '/sign-in/email-otp' && ctx?.path !== '/magic-link/verify') return
+            const found = await ctx.context.internalAdapter.findUserById(session.userId)
+            if (!emailSignInAllowed(found)) {
+              throw APIError.fromStatus('FORBIDDEN', {
+                code: 'EMAIL_SIGN_IN_DISABLED',
+                message: 'Email sign-in is turned off for this account',
+              })
+            }
+          },
         },
       },
     },
