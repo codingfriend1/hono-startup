@@ -4,7 +4,7 @@
  * https://www.better-auth.com/docs/reference/options
  */
 import { betterAuth } from 'better-auth'
-import { APIError } from 'better-auth/api'
+import { APIError, createAuthMiddleware, freshSessionMiddleware } from 'better-auth/api'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
@@ -32,6 +32,8 @@ const secrets = defineConfig({
  * @param {Record<string, unknown> | null | undefined} user
  */
 const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
+
+const changeEmailPaths = ['/email-otp/request-email-change', '/email-otp/change-email']
 
 /** @typedef {{ context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: Record<string, unknown> } | null> } } }} AuthContext */
 
@@ -100,6 +102,14 @@ export function createAuth(c) {
         emailSignInEnabled: { type: 'boolean', defaultValue: true, required: false },
       },
     },
+    hooks: {
+      // Changing email needs a recent sign-in (within session.freshAge, which Better Auth
+      // defaults to 1 day). Otherwise it fails with SESSION_NOT_FRESH, and the client should
+      // have the person sign in again first.
+      before: createAuthMiddleware(async (ctx) => {
+        if (changeEmailPaths.includes(ctx.path)) await freshSessionMiddleware(ctx)
+      }),
+    },
     databaseHooks: {
       user: {
         create: {
@@ -147,8 +157,11 @@ export function createAuth(c) {
         expiresIn: emails.SIGN_IN_MINUTES * 60,
         // Store only a hash of the code, so a database leak doesn't expose live codes.
         storeOTP: 'hashed',
+        // Change email with a code sent to the new address (POST /email-otp/request-email-change,
+        // then POST /email-otp/change-email). Needs a recent sign-in; see hooks above.
+        changeEmail: { enabled: true },
         sendVerificationOTP: ({ email, otp, type }, ctx) =>
-          sendSignIn(email, ctx, emails.signInCode({ appName: APP_NAME, otp }), type),
+          sendSignIn(email, ctx, emails.code({ appName: APP_NAME, otp, type }), type),
       }),
       // A one-click link by email. The link signs in, then redirects to the
       // callbackURL the frontend passed, which must be in ALLOWED_ORIGINS.

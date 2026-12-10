@@ -104,6 +104,10 @@ Each user has an `emailSignInEnabled` flag (on by default). When it's off, email
 
 Each change is logged as `email sign-in changed`, with who made it.
 
+### Changing email
+
+Signed-in users change their email with a code sent to the new address: `POST /api/auth/email-otp/request-email-change` with `{ "newEmail": "..." }`, then `POST /api/auth/email-otp/change-email` with `{ "newEmail": "...", "otp": "..." }`. Both need a recent sign-in (within Better Auth's `session.freshAge`, 1 day by default). Otherwise they answer 403 with the code `session-not-fresh`, and the client should have the person sign in again first.
+
 ### Adding columns to the user table
 
 `src/db.js` replaces the kit's `user` table with one that has this app's extra columns. To add another, add it there and to `user.additionalFields` in `src/auth.js`, then run `npm run db:generate`.
