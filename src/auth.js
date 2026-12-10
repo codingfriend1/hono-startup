@@ -69,6 +69,8 @@ export function createAuth(c) {
       // A 6-digit code by email. Good for mobile apps and any device.
       emailOTP({
         expiresIn: 300,
+        // Store only a hash of the code, so a database leak doesn't expose live codes.
+        storeOTP: 'hashed',
         sendVerificationOTP: ({ email, otp }) =>
           send(email, {
             subject: `Your ${APP_NAME} sign-in code`,
