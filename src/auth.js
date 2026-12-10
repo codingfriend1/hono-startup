@@ -72,8 +72,11 @@ export function createAuth(c) {
    * @param {string} to
    * @param {AuthContext | undefined} ctx
    * @param {{ subject: string, text: string }} message
+   * @param {string} [type] An email code's type. Only sign-in codes and links depend on the
+   *   setting; other code types, such as email verification, don't sign in.
    */
-  const sendSignIn = async (to, ctx, message) => {
+  const sendSignIn = async (to, ctx, message, type = 'sign-in') => {
+    if (type !== 'sign-in') return send(to, message)
     const found = await ctx?.context.internalAdapter.findUserByEmail(to)
     if (emailSignInAllowed(found?.user)) return send(to, message)
     return send(to, { ...emails.accountRecovery({ appName: APP_NAME }), replyTo: SUPPORT_EMAIL })
@@ -144,11 +147,8 @@ export function createAuth(c) {
         expiresIn: emails.SIGN_IN_MINUTES * 60,
         // Store only a hash of the code, so a database leak doesn't expose live codes.
         storeOTP: 'hashed',
-        sendVerificationOTP: ({ email, otp, type }, ctx) => {
-          const message = emails.signInCode({ appName: APP_NAME, otp })
-          // Only sign-in codes depend on the setting; other code types don't sign in.
-          return type === 'sign-in' ? sendSignIn(email, ctx, message) : send(email, message)
-        },
+        sendVerificationOTP: ({ email, otp, type }, ctx) =>
+          sendSignIn(email, ctx, emails.signInCode({ appName: APP_NAME, otp }), type),
       }),
       // A one-click link by email. The link signs in, then redirects to the
       // callbackURL the frontend passed, which must be in ALLOWED_ORIGINS.
