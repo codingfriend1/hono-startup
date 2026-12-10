@@ -17,6 +17,7 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "make-admin": "node scripts/make-admin.js",
+    "enable-email-sign-in": "node scripts/enable-email-sign-in.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
