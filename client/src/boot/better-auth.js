@@ -1,4 +1,6 @@
+import { Dialog } from 'quasar'
 import { defineBetterAuth } from 'quasar-app-extension-better-auth-quasar'
+import SudoDialog from '../components/SudoDialog.vue'
 
 /**
  * Sign-in for the panel, from better-auth-quasar. The panel is on the same origin as the
@@ -14,6 +16,20 @@ export default defineBetterAuth({
     afterSignOut: '/sign-in',
     noAccess: '/no-access',
   },
+  // In production the server requires Turnstile on email codes (see `captcha` in
+  // src/auth.js). Build with ADMIN_TURNSTILE_SITE_KEY set; without it the check is off.
+  captcha: {
+    provider: 'cloudflare-turnstile',
+    siteKey: import.meta.env.ADMIN_TURNSTILE_SITE_KEY,
+  },
+  // Changes need a passkey sign-in from the last few minutes (sudo mode). When the server
+  // says the sign-in is too old, ask for the passkey, then the change goes ahead.
+  reauthenticate: () =>
+    new Promise((resolve) => {
+      Dialog.create({ component: SudoDialog })
+        .onOk(() => resolve(true))
+        .onCancel(() => resolve(false))
+    }),
   // The server writes its error details for people, so show them.
   errorMessages: 'server',
   messages: {

@@ -1,5 +1,7 @@
 node_modules/
 .wrangler/
+# Your own deployment settings (see "Keeping your settings private" in README.md)
+wrangler.private.jsonc
 .dev.vars
 .env*
 coverage/

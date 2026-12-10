@@ -1,10 +1,8 @@
-import { Dialog } from 'quasar'
 import { connectApi } from '../lib/api.js'
-import SudoDialog from '../components/SudoDialog.vue'
 
 /**
- * Connects API errors to the screens that fix them: a passkey sign-in when admin access
- * needs one, and a quick passkey check (sudo mode) before a change.
+ * Connects API errors to the screen that fixes them: a passkey sign-in when admin access
+ * needs one. The quick passkey check before a change (sudo mode) is in boot/better-auth.js.
  *
  * @param {{ router: import('vue-router').Router }} params
  */
@@ -16,11 +14,5 @@ export default ({ router }) => {
         void router.replace({ name: 'verify', query: { redirect: current.fullPath } })
       }
     },
-    confirm: () =>
-      new Promise((resolve) => {
-        Dialog.create({ component: SudoDialog })
-          .onOk(() => resolve(true))
-          .onCancel(() => resolve(false))
-      }),
   })
 }

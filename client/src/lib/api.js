@@ -1,8 +1,8 @@
 /**
  * Calls to the server. Reads use the typed Hono client (`hc`), so routes and their
  * query parameters autocomplete from the server's own definitions. Changes go to Better
- * Auth's admin endpoints, which ask for a passkey again when the sign-in is older than
- * sudo mode allows.
+ * Auth's admin endpoints through better-auth-quasar's admin store, which asks for the
+ * passkey again when the sign-in is older than sudo mode allows (see boot/better-auth.js).
  */
 import { hc } from 'hono/client'
 
@@ -37,18 +37,15 @@ export const api = /** @type {ReturnType<typeof hc<AppType>>} */ (
 
 /** @type {(() => void) | undefined} */
 let onPasskeyRequired
-/** @type {(() => Promise<boolean>) | undefined} */
-let confirmIdentity
 
 /**
- * Connects the API to the app: where to go when admin access needs a passkey sign-in, and
- * how to ask the admin to confirm with their passkey (sudo mode). Called once at startup.
+ * Connects the API to the app: where to go when admin access needs a passkey sign-in.
+ * Called once at startup.
  *
- * @param {{ passkeyRequired: () => void, confirm: () => Promise<boolean> }} handlers
+ * @param {{ passkeyRequired: () => void }} handlers
  */
 export function connectApi(handlers) {
   onPasskeyRequired = handlers.passkeyRequired
-  confirmIdentity = handlers.confirm
 }
 
 /** "session-not-fresh" and "SESSION_NOT_FRESH" are both SESSION_NOT_FRESH. @param {unknown} code */
@@ -112,28 +109,20 @@ export async function request(send) {
 }
 
 /**
- * Runs a Better Auth admin action, such as `ban-user`. When the sign-in is too old for
- * changes, asks the admin to confirm with their passkey and tries once more.
+ * Unwraps the `{ data, error }` result of a better-auth-quasar admin action: returns the
+ * data, or throws `ApiError`. When the admin cancels the passkey check, throws `CANCELLED`.
  *
- * @param {string} endpoint The part after `/api/auth/admin/`.
- * @param {Record<string, unknown>} body
- * @returns {Promise<any>}
+ * @template T
+ * @param {Promise<{ data: T, error: null } | { data: null, error: { code: string, message: string } }>} action
+ * @returns {Promise<T>}
  */
-export async function adminAction(endpoint, body) {
-  const send = () =>
-    fetch(`/api/auth/admin/${endpoint}`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-  try {
-    return await request(send)
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.code !== 'SESSION_NOT_FRESH') throw error
-    if (!(await confirmIdentity?.())) {
-      throw new ApiError({ status: 0, code: 'CANCELLED', message: 'Nothing was changed.' })
-    }
-    return request(send)
+export async function adminAction(action) {
+  const { data, error } = await action
+  if (!error) return /** @type {T} */ (data)
+  if (error.code === 'SESSION_NOT_FRESH') {
+    // The admin closed the passkey check, so the change didn't happen.
+    throw new ApiError({ status: 0, code: 'CANCELLED', message: 'Nothing was changed.' })
   }
+  if (error.code === 'ADMIN_PASSKEY_REQUIRED') onPasskeyRequired?.()
+  throw new ApiError({ status: 0, code: error.code, message: error.message })
 }

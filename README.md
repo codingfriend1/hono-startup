@@ -157,6 +157,8 @@ Admin access is stricter than a normal sign-in, and the server enforces it:
 
 Run it locally with `npm run dev` in one terminal and `npm run dev:admin` in another, then open http://localhost:9000/admin/. To try it as the Worker serves it, run `npm run build:admin` and open http://localhost:8787/admin/. In production, set `ADMIN_TURNSTILE_SITE_KEY` when building so the sign-in form sends Turnstile tokens: `ADMIN_TURNSTILE_SITE_KEY=0x... npm run deploy`.
 
+Sign-in, the account page, the Turnstile check and the sudo-mode passkey prompt come from [better-auth-quasar](https://github.com/codingfriend1/better-auth-quasar), set up in `client/src/boot/better-auth.js`. User changes go through its admin store (`useBetterAuthAdmin()`).
+
 ## Errors
 
 Throw, don't return. Every error becomes Problem Details.
@@ -237,6 +239,13 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 4. Apply migrations: `npm run db:migrate:remote` (D1) or `DATABASE_URL=... npm run db:migrate` (Neon).
 5. `npm run deploy`. This deploys `env.production` as the Worker `hono-startup-production`.
 
+### Keeping your settings private
+
+`wrangler.jsonc` holds example values, so you can keep this repository public. Put your own in files Git ignores:
+
+- **Local settings:** add them to `.dev.vars`. In `npm run dev`, its values override `vars` with the same name, such as `APP_NAME`, `EMAIL_FROM`, `ALLOWED_ORIGINS` or `ADMIN_EMAILS`. It's never deployed.
+- **Production settings:** bindings such as the D1 `database_id` can't go in `.dev.vars`. Copy `wrangler.jsonc` to `wrangler.private.jsonc` and fill in `env.production` there. Then use the `:private` scripts: `npm run db:migrate:remote:private` and `npm run deploy:private` (and `npm run dev:private` to run locally with that file).
+
 ## Scripts
 
 | Script                                  | Does                                         |
@@ -253,6 +262,7 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 | `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
 | `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
 | `npm run deploy`                        | Build the admin panel and deploy production  |
+| `npm run deploy:private`                | Same, using `wrangler.private.jsonc`         |
 
 ## Adding more later
 
