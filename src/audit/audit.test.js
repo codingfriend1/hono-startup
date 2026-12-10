@@ -46,9 +46,9 @@ describe('audit log', () => {
   })
 
   it('records admin actions with the admin and the user they affected', async () => {
-    const { request, signIn, db } = await setup({ ADMIN_EMAILS: 'boss@example.com' })
+    const { request, signIn, signInAdmin, db } = await setup()
     await signIn('someone@example.com')
-    const admin = await signIn('boss@example.com')
+    const admin = await signInAdmin('boss@example.com')
     const [someone] = find(await entries(db), 'auth /sign-in/email-otp')
 
     const response = await request('/api/auth/admin/update-user', {
@@ -68,11 +68,11 @@ describe('audit log', () => {
   })
 
   it('lets admins read the log, and no one else', async () => {
-    const { request, signIn } = await setup({ ADMIN_EMAILS: 'boss@example.com' })
-    const admin = await signIn('boss@example.com')
+    const { request, signIn, signInAdmin } = await setup()
+    const admin = await signInAdmin('boss@example.com')
     const user = await signIn('someone@example.com')
 
-    const response = await request('/admin/audit-log?outcome=success', {
+    const response = await request('/api/admin/audit-log?outcome=success', {
       headers: { cookie: admin },
     })
     expect(response.status).toBe(200)
@@ -80,14 +80,14 @@ describe('audit log', () => {
     expect(page.items.length).toBeGreaterThan(0)
     expect(page.items[0].createdAt).toMatch(/^\d{4}-/)
 
-    expect((await request('/admin/audit-log', { headers: { cookie: user } })).status).toBe(403)
+    expect((await request('/api/admin/audit-log', { headers: { cookie: user } })).status).toBe(403)
   })
 
   it('records denied requests', async () => {
     const { request, signIn, db } = await setup()
     const cookie = await signIn()
-    await request('/admin/audit-log', { headers: { cookie } })
-    expect(find(await entries(db), 'GET /admin/audit-log')).toMatchObject([
+    await request('/api/admin/audit-log', { headers: { cookie } })
+    expect(find(await entries(db), 'GET /api/admin/audit-log')).toMatchObject([
       { outcome: 'denied', status: 403 },
     ])
   })

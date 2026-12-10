@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs'
+
+const LOG = new URL('./.state/server.log', import.meta.url)
+const log = () => readFileSync(LOG, 'utf8')
+
+/**
+ * Does something that emails a sign-in code, then returns that code. Locally, Wrangler
+ * saves each email's text to a file and logs where; this waits for the next one sent to
+ * the address.
+ *
+ * @param {string} email
+ * @param {() => Promise<unknown>} send
+ */
+export async function codeFrom(email, send) {
+  const start = log().length
+  await send()
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const sent = [
+      ...log()
+        .slice(start)
+        .matchAll(/^To: (\S+)[\s\S]*?^Text: (\S+)$/gm),
+    ]
+    const file = sent.find(([, to]) => to === email)?.[2]
+    const code = file && readFileSync(file, 'utf8').match(/\b(\d{6})\b/)?.[1]
+    if (code) return code
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error(`No sign-in code was emailed to ${email}`)
+}
+
+/**
+ * Signs someone in through the API, as their own app would, so the panel has people to
+ * manage. A wrong code first, when asked, so there's a failed attempt on record.
+ *
+ * @param {import('@playwright/test').APIRequestContext} api
+ * @param {string} email
+ * @param {{ failFirst?: boolean }} [options]
+ */
+export async function signUp(api, email, { failFirst = false } = {}) {
+  // Like a browser on the app's own origin, which Better Auth checks once cookies are set.
+  const headers = { origin: 'http://localhost:8799' }
+  const otp = await codeFrom(email, () =>
+    api.post('/api/auth/email-otp/send-verification-otp', {
+      headers,
+      data: { email, type: 'sign-in' },
+    }),
+  )
+  if (failFirst)
+    await api.post('/api/auth/sign-in/email-otp', { headers, data: { email, otp: '000000' } })
+  const response = await api.post('/api/auth/sign-in/email-otp', { headers, data: { email, otp } })
+  if (!response.ok()) throw new Error(`Sign-in failed for ${email}: ${await response.text()}`)
+}

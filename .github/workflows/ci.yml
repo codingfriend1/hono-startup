@@ -17,5 +17,19 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npx prettier --check .
+      - run: npm run prepare -w client # generates the admin panel's .quasar types
       - run: npm run typecheck
       - run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:admin
+      - run: npm run test:e2e -- --trace off

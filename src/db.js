@@ -11,6 +11,7 @@ import {
   boolean,
   timestamp,
   timestamps,
+  index,
 } from '@codingfriend1/hono-kit/d1'
 
 export * from '@codingfriend1/hono-kit/d1'
@@ -35,5 +36,28 @@ export const user = table('user', {
   ...timestamps(),
 })
 
-/** The kit's adapter, with the user table above. */
-export const adapter = () => ({ ...kitAdapter(), tables: { ...authTables, user } })
+/**
+ * The kit's session table plus how the session signed in, so admin requests can require a
+ * passkey. Declared in `session.additionalFields` in `src/auth.js` too.
+ */
+export const session = table(
+  'session',
+  {
+    id: id(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    token: text().notNull().unique(),
+    expiresAt: timestamp().notNull(),
+    ipAddress: text(),
+    userAgent: text(),
+    impersonatedBy: text(),
+    // Added by this app: `passkey`, `email-otp`, or `magic-link`.
+    signInMethod: text(),
+    ...timestamps(),
+  },
+  (t) => [index('session_user_id_idx').on(t.userId)],
+)
+
+/** The kit's adapter, with the user and session tables above. */
+export const adapter = () => ({ ...kitAdapter(), tables: { ...authTables, user, session } })

@@ -5,3 +5,8 @@ node_modules/
 coverage/
 *.log
 .DS_Store
+
+# Browser tests
+e2e/.state/
+test-results/
+playwright-report/

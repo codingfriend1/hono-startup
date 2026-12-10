@@ -1,0 +1,37 @@
+/**
+ * The panel's icons, as SVG paths. Importing each one keeps unused icons out of the bundle
+ * and avoids loading an icon font.
+ */
+export {
+  symOutlinedDashboard as overviewIcon,
+  symOutlinedGroup as usersIcon,
+  symOutlinedHistory as auditIcon,
+  symOutlinedAccountCircle as accountIcon,
+  symOutlinedLogout as signOutIcon,
+  symOutlinedLogin as signInIcon,
+  symOutlinedSearch as searchIcon,
+  symOutlinedBlock as banIcon,
+  symOutlinedPasskey as passkeyIcon,
+  symOutlinedShield as shieldIcon,
+  symOutlinedMail as mailIcon,
+  symOutlinedDelete as deleteIcon,
+  symOutlinedAdminPanelSettings as adminIcon,
+  symOutlinedPerson as personIcon,
+  symOutlinedDownload as downloadIcon,
+  symOutlinedClose as closeIcon,
+  symOutlinedContentCopy as copyIcon,
+  symOutlinedDarkMode as darkIcon,
+  symOutlinedLightMode as lightIcon,
+  symOutlinedContrast as autoThemeIcon,
+  symOutlinedMenu as menuIcon,
+  symOutlinedCheckCircle as successIcon,
+  symOutlinedError as failureIcon,
+  symOutlinedPolicy as deniedIcon,
+  symOutlinedDevices as devicesIcon,
+  symOutlinedRefresh as refreshIcon,
+  symOutlinedUndo as undoIcon,
+  symOutlinedWarning as warningIcon,
+  symOutlinedMoreVert as moreIcon,
+  symOutlinedKey as keyIcon,
+  symOutlinedOpenInNew as openIcon,
+} from '@quasar/extras/material-symbols-outlined'

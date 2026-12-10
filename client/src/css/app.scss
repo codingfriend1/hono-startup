@@ -1,0 +1,165 @@
+// The panel's look: quiet surfaces, one teal for actions, and color only where it means
+// something (an outcome, a ban, a role). See quasar.variables.scss for the brand colors.
+
+:root {
+  --paper: #f5f7f9;
+  --surface: #ffffff;
+  --ink: #18212b;
+  --muted: #5a6573;
+  --line: #e2e7ed;
+  --hover: #eef2f5;
+  --focus: #0e6f78;
+  --trail: #cfd7df;
+  --nav-width: 232px;
+  color-scheme: light;
+}
+
+body.body--dark {
+  --paper: #0e1419;
+  --surface: #151d24;
+  --ink: #e3e9ee;
+  --muted: #93a0ad;
+  --line: #24303a;
+  --hover: #1c2630;
+  --focus: #5db8c0;
+  --trail: #2e3b46;
+  --q-primary: #5db8c0;
+  --q-positive: #4cb782;
+  --q-negative: #ef7a6e;
+  --q-warning: #e0a043;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+// Numbers line up in tables and counts.
+.num,
+.q-table td,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+.page-title {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+h2,
+.section-title {
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 650;
+  margin: 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.857rem;
+}
+
+// A visible ring for keyboard focus, everywhere.
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.surface {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.page {
+  max-width: 1200px;
+  padding: 24px 32px 48px;
+  @media (max-width: 599px) {
+    padding: 16px 16px 40px;
+  }
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+// Quasar tables, calmer.
+.q-table__container.surface {
+  box-shadow: none;
+}
+.q-table thead th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.857rem;
+}
+.q-table tbody tr {
+  cursor: pointer;
+}
+.q-table tbody tr:hover td {
+  background: var(--hover);
+}
+.q-table tbody tr.is-selected td {
+  background: color-mix(in srgb, var(--q-primary) 10%, transparent);
+}
+.q-table--bordered,
+.q-table td,
+.q-table th {
+  border-color: var(--line);
+}
+
+.q-field--outlined .q-field__control:before {
+  border-color: var(--line);
+}
+
+kbd {
+  font: inherit;
+  font-size: 0.786rem;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+a {
+  color: var(--q-primary);
+  text-underline-offset: 2px;
+}
+
+// Sentence case everywhere: Quasar buttons and tabs default to all caps.
+.q-btn,
+.q-tab__label {
+  text-transform: none;
+}
+
+// The user panel sits flush against the right edge.
+.q-dialog__inner--right.q-dialog__inner--minimized {
+  padding: 0;
+}

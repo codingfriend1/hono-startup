@@ -53,3 +53,9 @@ export const deleteAccount = ({ appName, url }) => ({
   subject: `Confirm deleting your ${appName} account`,
   text: `To permanently delete your ${appName} account and everything in it, open this link on a device where you're signed in:\n\n${url}\n\nThe link expires in ${DELETE_ACCOUNT_MINUTES} minutes. If you didn't ask to delete your account, ignore this email and consider signing out of your other devices.`,
 })
+
+/** @param {{ appName: string }} values */
+export const passkeyAdded = ({ appName }) => ({
+  subject: `A passkey was added to your ${appName} account`,
+  text: `A new passkey was just added to your ${appName} account. You can now use it to sign in.\n\nIf you didn't add it, sign in, remove the passkey from your account settings, and sign out of your other devices.`,
+})

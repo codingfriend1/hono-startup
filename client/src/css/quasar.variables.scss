@@ -1,0 +1,26 @@
+// Brand colors. A deep harbor teal for actions; outcome colors tuned for AA contrast on
+// both the light and dark surfaces (see app.scss for the dark values).
+$primary: #0e6f78;
+$secondary: #4a5868;
+$accent: #0e6f78;
+
+$dark: #151d24;
+$dark-page: #0e1419;
+
+$positive: #1e7f4f;
+$negative: #b4322a;
+$info: #2c6aa0;
+$warning: #a86200;
+
+$typography-font-family:
+  system-ui,
+  -apple-system,
+  'Segoe UI',
+  Roboto,
+  'Helvetica Neue',
+  sans-serif;
+$generic-border-radius: 6px;
+$button-border-radius: 6px;
+$button-font-weight: 600;
+$button-text-transform: none;
+$button-letter-spacing: 0;

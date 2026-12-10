@@ -1,3 +1,6 @@
 drizzle/
 worker-configuration.d.ts
 package-lock.json
+client/dist/
+client/.quasar/
+e2e/.state/

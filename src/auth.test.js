@@ -27,12 +27,16 @@ describe('auth', () => {
   })
 
   it('makes people in ADMIN_EMAILS admins when they sign up', async () => {
-    const { request, signIn } = await setup({ ADMIN_EMAILS: 'Boss@example.com' })
+    const { request, signIn, usePasskey } = await setup({ ADMIN_EMAILS: 'Boss@example.com' })
     const listUsers = (/** @type {string} */ cookie) =>
       request('/api/auth/admin/list-users', { headers: { cookie } })
 
-    expect((await listUsers(await signIn('boss@example.com'))).status).toBe(200)
-    expect((await listUsers(await signIn('someone@example.com'))).status).toBe(403)
+    const boss = await signIn('boss@example.com')
+    await usePasskey('boss@example.com')
+    const someone = await signIn('someone@example.com')
+    await usePasskey('someone@example.com')
+    expect((await listUsers(boss)).status).toBe(200)
+    expect((await listUsers(someone)).status).toBe(403)
   })
 
   it('returns auth errors as problem details', async () => {
@@ -68,6 +72,7 @@ describe('auth', () => {
     it('lets people turn email sign-in off for their own account', async () => {
       const app = await setup()
       const cookie = await app.signIn('self@example.com')
+      await app.addPasskey('self@example.com')
       const update = await app.request('/api/auth/update-user', {
         method: 'POST',
         headers: { ...json, cookie },
@@ -87,7 +92,7 @@ describe('auth', () => {
 
     it('rejects codes sent before email sign-in was turned off', async () => {
       const app = await setup({ ADMIN_EMAILS: 'boss@example.com' })
-      const admin = await app.signIn('boss@example.com')
+      const admin = await app.signInAdmin('boss@example.com')
       await app.signIn('late@example.com')
       const otp = (await requestCode(app, 'late@example.com')) ?? ''
 
@@ -124,6 +129,7 @@ describe('auth', () => {
     it('sends recovery steps instead of magic links too', async () => {
       const app = await setup()
       const cookie = await app.signIn('links@example.com')
+      await app.addPasskey('links@example.com')
       await app.request('/api/auth/update-user', {
         method: 'POST',
         headers: { ...json, cookie },
@@ -186,9 +192,9 @@ describe('auth', () => {
 
 describe('admin powers', () => {
   it("doesn't let admins impersonate users", async () => {
-    const { request, signIn } = await setup({ ADMIN_EMAILS: 'boss@example.com' })
+    const { request, signIn, signInAdmin } = await setup()
     await signIn('someone@example.com')
-    const admin = await signIn('boss@example.com')
+    const admin = await signInAdmin('boss@example.com')
     const users = /** @type {any} */ (
       await (await request('/api/auth/admin/list-users', { headers: { cookie: admin } })).json()
     )

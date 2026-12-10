@@ -1,0 +1,18 @@
+{
+  "extends": "./.quasar/tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "types": ["vite/client"]
+  },
+  "include": [
+    "src",
+    "test",
+    "*.js",
+    ".quasar/*.d.ts",
+    "src/env.d.ts",
+    "../worker-configuration.d.ts"
+  ],
+  "exclude": ["dist", "node_modules", ".quasar/*.js"]
+}
