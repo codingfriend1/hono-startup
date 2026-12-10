@@ -157,6 +157,8 @@ Admin access is stricter than a normal sign-in, and the server enforces it:
 
 Run it locally with `npm run dev` in one terminal and `npm run dev:admin` in another, then open http://localhost:9000/admin/. To try it as the Worker serves it, run `npm run build:admin` and open http://localhost:8787/admin/. In production, set `ADMIN_TURNSTILE_SITE_KEY` when building so the sign-in form sends Turnstile tokens: `ADMIN_TURNSTILE_SITE_KEY=0x... npm run deploy`.
 
+Sign-in, the account page, the Turnstile check and the sudo-mode passkey prompt come from [better-auth-quasar](https://github.com/codingfriend1/better-auth-quasar), set up in `client/src/boot/better-auth.js`. User changes go through its admin store (`useBetterAuthAdmin()`).
+
 ## Errors
 
 Throw, don't return. Every error becomes Problem Details.

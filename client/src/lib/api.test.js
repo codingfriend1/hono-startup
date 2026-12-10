@@ -35,32 +35,37 @@ describe('request', () => {
 
   it('sends the admin to the passkey step when one is required', async () => {
     const passkeyRequired = vi.fn()
-    connectApi({ passkeyRequired, confirm: async () => true })
+    connectApi({ passkeyRequired })
     await request(async () => reply(403, { code: 'ADMIN_PASSKEY_REQUIRED' })).catch(() => {})
     expect(passkeyRequired).toHaveBeenCalledOnce()
   })
 })
 
 describe('adminAction', () => {
-  it('asks for the passkey and retries once when the sign-in is too old', async () => {
-    const confirm = vi.fn(async () => true)
-    connectApi({ passkeyRequired: () => {}, confirm })
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(reply(403, { code: 'SESSION_NOT_FRESH' }))
-      .mockResolvedValueOnce(reply(200, { user: { id: 'u1' } }))
-    vi.stubGlobal('fetch', fetch)
-    expect(await adminAction('ban-user', { userId: 'u1' })).toEqual({ user: { id: 'u1' } })
-    expect(confirm).toHaveBeenCalledOnce()
-    expect(fetch).toHaveBeenCalledTimes(2)
+  it('returns the data of a change', async () => {
+    expect(await adminAction(Promise.resolve({ data: { id: 'u1' }, error: null }))).toEqual({
+      id: 'u1',
+    })
   })
 
-  it('changes nothing when the admin cancels', async () => {
-    connectApi({ passkeyRequired: () => {}, confirm: async () => false })
-    const fetch = vi.fn().mockResolvedValue(reply(403, { code: 'SESSION_NOT_FRESH' }))
-    vi.stubGlobal('fetch', fetch)
-    const error = await adminAction('ban-user', { userId: 'u1' }).catch((e) => e)
-    expect(error.code).toBe('CANCELLED')
-    expect(fetch).toHaveBeenCalledOnce()
+  it('reports a cancelled passkey check as nothing changed', async () => {
+    const error = await adminAction(
+      Promise.resolve({ data: null, error: { code: 'SESSION_NOT_FRESH', message: 'Too old' } }),
+    ).catch((e) => e)
+    expect(error).toMatchObject({ code: 'CANCELLED', message: 'Nothing was changed.' })
+  })
+
+  it('sends the admin to the passkey step when one is required', async () => {
+    const passkeyRequired = vi.fn()
+    connectApi({ passkeyRequired })
+    const error = await adminAction(
+      Promise.resolve({
+        data: null,
+        error: { code: 'ADMIN_PASSKEY_REQUIRED', message: 'Use a passkey' },
+      }),
+    ).catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.code).toBe('ADMIN_PASSKEY_REQUIRED')
+    expect(passkeyRequired).toHaveBeenCalledOnce()
   })
 })

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { reactive, shallowRef } from 'vue'
+import { useBetterAuthAdmin } from 'quasar-app-extension-better-auth-quasar'
 import { adminAction, api, request } from '../lib/api.js'
 
 /**
@@ -44,6 +45,7 @@ import { adminAction, api, request } from '../lib/api.js'
  * user always agree.
  */
 export const useUsersStore = defineStore('users', () => {
+  const admin = useBetterAuthAdmin()
   /** @type {import('vue').ShallowRef<UserSummary[]>} */
   const items = shallowRef([])
   const total = shallowRef(0)
@@ -95,11 +97,10 @@ export const useUsersStore = defineStore('users', () => {
    * Runs a change, then reloads the user so every field is the server's.
    *
    * @param {string} id
-   * @param {string} endpoint
-   * @param {Record<string, unknown>} body
+   * @param {Promise<any>} action An action of better-auth-quasar's admin store.
    */
-  async function change(id, endpoint, body) {
-    await adminAction(endpoint, { userId: id, ...body })
+  async function change(id, action) {
+    await adminAction(action)
     return load(id)
   }
 
@@ -112,22 +113,24 @@ export const useUsersStore = defineStore('users', () => {
     load,
     /** @param {string} id @param {{ reason?: string, days?: number }} options */
     ban: (id, { reason, days }) =>
-      change(id, 'ban-user', {
-        ...(reason ? { banReason: reason } : {}),
-        ...(days ? { banExpiresIn: days * 86_400 } : {}),
-      }),
+      change(
+        id,
+        admin.banUser(id, {
+          ...(reason ? { reason } : {}),
+          ...(days ? { expiresIn: days * 86_400 } : {}),
+        }),
+      ),
     /** @param {string} id */
-    unban: (id) => change(id, 'unban-user', {}),
+    unban: (id) => change(id, admin.unbanUser(id)),
     /** @param {string} id @param {'admin' | 'user'} role */
-    setRole: (id, role) => change(id, 'set-role', { role }),
+    setRole: (id, role) => change(id, admin.setRole(id, role)),
     /** @param {string} id @param {boolean} enabled */
-    setEmailSignIn: (id, enabled) =>
-      change(id, 'update-user', { data: { emailSignInEnabled: enabled } }),
+    setEmailSignIn: (id, enabled) => change(id, admin.setEmailSignIn(id, enabled)),
     /** @param {string} id */
-    signOutEverywhere: (id) => change(id, 'revoke-user-sessions', {}),
+    signOutEverywhere: (id) => change(id, admin.revokeUserSessions(id)),
     /** @param {string} id */
     async remove(id) {
-      await adminAction('remove-user', { userId: id })
+      await adminAction(admin.removeUser(id))
       delete details[id]
       items.value = items.value.filter((item) => item.id !== id)
       total.value = Math.max(0, total.value - 1)

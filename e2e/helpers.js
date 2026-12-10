@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const LOG = new URL('./.state/server.log', import.meta.url)
 const log = () => readFileSync(LOG, 'utf8')
@@ -49,4 +49,24 @@ export async function signUp(api, email, { failFirst = false } = {}) {
     await api.post('/api/auth/sign-in/email-otp', { headers, data: { email, otp: '000000' } })
   const response = await api.post('/api/auth/sign-in/email-otp', { headers, data: { email, otp } })
   if (!response.ok()) throw new Error(`Sign-in failed for ${email}: ${await response.text()}`)
+}
+
+/**
+ * Makes every session look older than it is, so the next admin change needs the passkey
+ * again (sudo mode). Writes to the local database that `wrangler dev` uses.
+ *
+ * @param {number} minutes
+ */
+export async function ageSessions(minutes) {
+  const { DatabaseSync } = await import('node:sqlite')
+  const folder = new URL('./.state/v3/d1/miniflare-D1DatabaseObject/', import.meta.url)
+  const file = readdirSync(folder).find(
+    (name) => name.endsWith('.sqlite') && name !== 'metadata.sqlite',
+  )
+  if (!file) throw new Error('No local database found')
+  const db = new DatabaseSync(new URL(file, folder).pathname)
+  // The server has the database open too: wait for it rather than fail
+  db.exec('PRAGMA busy_timeout = 10000')
+  db.prepare('UPDATE session SET created_at = created_at - ?').run(minutes * 60_000)
+  db.close()
 }

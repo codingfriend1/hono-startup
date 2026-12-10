@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { codeFrom, signUp } from './helpers.js'
+import { ageSessions, codeFrom, signUp } from './helpers.js'
 
 /**
  * The admin journey end to end: first sign-in with an email code, adding a passkey, then
@@ -57,8 +57,19 @@ test('an admin signs in with a passkey, bans and unbans someone, and audits it',
   await panel.getByRole('button', { name: 'Unban' }).click()
   await expect(page.getByText('Unbanned bob@example.com')).toBeVisible()
 
+  // Later, a change needs the passkey again (sudo mode), then goes ahead.
+  await ageSessions(20)
+  await panel.getByRole('button', { name: 'Ban', exact: true }).click()
+  await page.getByLabel('Reason').fill('Spam again')
+  await page.getByRole('button', { name: 'Ban', exact: true }).last().click()
+  await expect(page.getByRole('heading', { name: "Confirm it's you" })).toBeVisible()
+  await page.getByRole('button', { name: 'Use passkey' }).click()
+  await expect(panel.getByRole('heading', { name: 'Banned' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Unban', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'Banned' })).toBeHidden()
+
   // His activity shows the ban, the unban, and the failed sign-in.
-  await expect(panel.getByText('Unbanned a user')).toBeVisible()
+  await expect(panel.getByText('Unbanned a user').first()).toBeVisible()
   await panel.getByRole('tab', { name: 'Failed', exact: true }).click()
   await expect(panel.getByText('Email code sign-in failed')).toBeVisible()
 
