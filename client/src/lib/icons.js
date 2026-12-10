@@ -34,4 +34,8 @@ export {
   symOutlinedMoreVert as moreIcon,
   symOutlinedKey as keyIcon,
   symOutlinedOpenInNew as openIcon,
+  symOutlinedVerifiedUser as reviewIcon,
+  symOutlinedMonitorHeart as healthIcon,
+  symOutlinedBookmark as savedIcon,
+  symOutlinedBookmarkAdd as saveIcon,
 } from '@quasar/extras/material-symbols-outlined'

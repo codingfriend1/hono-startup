@@ -1,10 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useBetterAuthStore } from 'quasar-app-extension-better-auth-quasar'
 import routes from './routes.js'
+import { STAFF_ROLES } from '../lib/roles.js'
 
 /**
  * The router. better-auth-quasar's guards handle sign-in and roles (route meta). This adds
- * the panel's own rule: admin pages need a session that signed in with a passkey, the same
+ * the panel's own rule: staff pages need a session that signed in with a passkey, the same
  * rule the server enforces.
  */
 export default function () {
@@ -15,11 +16,11 @@ export default function () {
   })
 
   router.beforeEach(async (to) => {
-    if (!to.meta.roles?.includes('admin')) return true
+    if (!to.meta.roles?.length) return true
     const auth = useBetterAuthStore()
     await auth.ready()
-    // Signed out or not an admin: the extension's guard sends them on.
-    if (!auth.isAuthenticated || !auth.hasRole('admin')) return true
+    // Signed out or not staff: the extension's guard sends them on.
+    if (!auth.isAuthenticated || !auth.hasRole([...STAFF_ROLES])) return true
     if (auth.session?.signInMethod !== 'passkey') {
       return { name: 'verify', query: { redirect: to.fullPath } }
     }

@@ -29,7 +29,10 @@
         v-model="role"
         label="Role"
         :options="[
+          { label: 'All staff', value: 'staff' },
           { label: 'Admins', value: 'admin' },
+          { label: 'Support', value: 'support' },
+          { label: 'Viewers', value: 'viewer' },
           { label: 'Users', value: 'user' },
         ]"
       />
@@ -58,6 +61,97 @@
         label="Clear filters"
         @click="clear"
       />
+      <q-space />
+      <q-btn outline dense no-caps class="neutral q-px-sm" :icon="savedIcon" label="Saved views">
+        <q-menu anchor="bottom right" self="top right">
+          <q-list style="min-width: 240px">
+            <q-item
+              v-for="view in savedViews"
+              :key="view.name"
+              v-close-popup
+              clickable
+              @click="apply(view)"
+            >
+              <q-item-section>{{ view.name }}</q-item-section>
+              <q-item-section side>
+                <q-btn
+                  flat
+                  round
+                  dense
+                  size="sm"
+                  :icon="closeIcon"
+                  :aria-label="`Forget ${view.name}`"
+                  @click.stop="forget(view)"
+                />
+              </q-item-section>
+            </q-item>
+            <q-item v-if="!savedViews.length">
+              <q-item-section class="muted small">
+                Save a search and filters you use often. Saved views stay in this browser.
+              </q-item-section>
+            </q-item>
+            <q-separator />
+            <q-item v-close-popup clickable :disable="!filtered" @click="saveView">
+              <q-item-section avatar><q-icon :name="saveIcon" /></q-item-section>
+              <q-item-section>Save this view</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+
+    <div
+      v-if="selected.length"
+      class="bulk surface row items-center q-gutter-sm q-pa-sm q-mb-md"
+      role="toolbar"
+      aria-label="Selected users"
+    >
+      <strong class="q-px-sm num">{{ selected.length }} selected</strong>
+      <q-btn
+        v-if="server.can('ban')"
+        outline
+        dense
+        no-caps
+        color="negative"
+        :icon="banIcon"
+        label="Ban"
+        :loading="bulkBusy === 'ban'"
+        @click="bulkBan"
+      />
+      <q-btn
+        v-if="server.can('ban')"
+        outline
+        dense
+        no-caps
+        class="neutral"
+        label="Unban"
+        :loading="bulkBusy === 'unban'"
+        @click="runBulk('unban', 'Unbanned')"
+      />
+      <q-btn
+        v-if="server.can('revokeSessions')"
+        outline
+        dense
+        no-caps
+        class="neutral"
+        :icon="signOutIcon"
+        label="Sign out everywhere"
+        :loading="bulkBusy === 'signOut'"
+        @click="runBulk('signOut', 'Signed out')"
+      />
+      <q-btn
+        v-if="server.can('delete')"
+        outline
+        dense
+        no-caps
+        color="negative"
+        :icon="deleteIcon"
+        label="Delete"
+        :loading="bulkBusy === 'remove'"
+        @click="bulkRemove"
+      />
+      <q-space />
+      <q-btn flat dense no-caps label="Clear selection" @click="selected = []" />
     </div>
 
     <ErrorBanner :error="error" :retry="load" class="q-mb-md" />
@@ -68,6 +162,8 @@
       :rows="users.items"
       :columns="columns"
       row-key="id"
+      selection="multiple"
+      v-model:selected="selected"
       :loading="users.loading"
       :pagination="pagination"
       :rows-per-page-options="[25, 50, 100]"
@@ -92,7 +188,7 @@
       </template>
       <template #body-cell-role="{ row }">
         <q-td>
-          <span v-if="isAdmin(row)" class="tag tag--admin">Admin</span>
+          <span v-if="staffRole(row.role)" class="tag tag--admin">{{ roleLabel(row.role) }}</span>
           <span v-else class="muted">User</span>
         </q-td>
       </template>
@@ -176,7 +272,11 @@
 <script setup>
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { onKeyStroke } from '@vueuse/core'
+import { useQuasar } from 'quasar'
+import { onKeyStroke, useLocalStorage } from '@vueuse/core'
+import { useBetterAuthStore } from 'quasar-app-extension-better-auth-quasar'
+import BanDialog from '../components/BanDialog.vue'
+import DeleteUserDialog from '../components/DeleteUserDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorBanner from '../components/ErrorBanner.vue'
 import FilterSelect from '../components/FilterSelect.vue'
@@ -184,12 +284,30 @@ import RelativeTime from '../components/RelativeTime.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import UserBadges from '../components/UserBadges.vue'
 import { dateTime, number } from '../lib/format.js'
-import { searchIcon, usersIcon } from '../lib/icons.js'
+import {
+  banIcon,
+  closeIcon,
+  deleteIcon,
+  saveIcon,
+  savedIcon,
+  searchIcon,
+  signOutIcon,
+  usersIcon,
+} from '../lib/icons.js'
+import { roleLabel, staffRole } from '../lib/roles.js'
+import { useServerStore } from '../stores/server.js'
 import { useUsersStore } from '../stores/users.js'
 
+const $q = useQuasar()
 const route = useRoute()
 const router = useRouter()
+const auth = useBetterAuthStore()
+const server = useServerStore()
 const users = useUsersStore()
+/** @type {import('vue').Ref<import('../stores/users.js').UserSummary[]>} */
+const selected = shallowRef([])
+/** @type {import('vue').ShallowRef<string | null>} */
+const bulkBusy = shallowRef(null)
 const search = useTemplateRef('search')
 /** @type {import('vue').ShallowRef<import('../lib/api.js').ApiError | null>} */
 const error = shallowRef(null)
@@ -276,8 +394,85 @@ watch(
   { immediate: true },
 )
 
-/** @param {{ role: string }} user */
-const isAdmin = (user) => user.role.split(',').some((name) => name.trim() === 'admin')
+// Bulk actions. Each person is changed in turn through the same endpoints as one at a time,
+// so each change is checked and audited on its own. Your own account is left out.
+/**
+ * @param {'ban' | 'unban' | 'signOut' | 'remove'} kind
+ * @param {string} done Such as "Banned".
+ * @param {{ reason?: string, days?: number }} [options]
+ */
+async function runBulk(kind, done, options) {
+  const ids = selected.value.map((user) => user.id).filter((id) => id !== auth.user?.id)
+  bulkBusy.value = kind
+  try {
+    const result = await users.bulk(ids, kind, options)
+    selected.value = []
+    await load()
+    const count = (/** @type {number} */ n) => (n === 1 ? '1 person' : `${n} people`)
+    if (!result.failed.length) {
+      if (result.done.length) $q.notify({ message: `${done} ${count(result.done.length)}` })
+      return
+    }
+    $q.notify({
+      type: 'negative',
+      message: `${done} ${count(result.done.length)}. ${count(result.failed.length)} failed: ${result.failed[0].message}`,
+      timeout: 8000,
+    })
+  } finally {
+    bulkBusy.value = null
+  }
+}
+
+function bulkBan() {
+  const email =
+    selected.value.length === 1 ? selected.value[0].email : `${selected.value.length} people`
+  $q.dialog({ component: BanDialog, componentProps: { email } }).onOk(
+    (/** @type {{ reason: string, days: number }} */ choice) =>
+      void runBulk('ban', 'Banned', choice),
+  )
+}
+
+function bulkRemove() {
+  const count = selected.value.length
+  const email = selected.value[0]?.email ?? ''
+  $q.dialog({ component: DeleteUserDialog, componentProps: { email, count } }).onOk(
+    () => void runBulk('remove', 'Deleted'),
+  )
+}
+
+// Saved views: a name and the address's filters, kept in this browser.
+/** @typedef {{ name: string, query: Record<string, string> }} SavedView */
+const savedViews = useLocalStorage('admin:saved-user-views', /** @type {SavedView[]} */ ([]))
+
+/** @param {SavedView} view */
+const apply = (view) => void router.replace({ query: view.query })
+
+/** @param {SavedView} view */
+function forget(view) {
+  savedViews.value = savedViews.value.filter((saved) => saved.name !== view.name)
+}
+
+function saveView() {
+  $q.dialog({
+    title: 'Save this view',
+    message: 'Name it so you can find it again.',
+    prompt: { model: '', type: 'text', isValid: (name) => name.trim().length > 0 },
+    cancel: { flat: true, noCaps: true, label: 'Cancel' },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Save' },
+  }).onOk((/** @type {string} */ name) => {
+    const query = /** @type {Record<string, string>} */ (
+      Object.fromEntries(
+        Object.entries(route.query).filter(
+          ([key, value]) => key !== 'page' && typeof value === 'string',
+        ),
+      )
+    )
+    savedViews.value = [
+      ...savedViews.value.filter((saved) => saved.name !== name.trim()),
+      { name: name.trim(), query },
+    ]
+  })
+}
 
 /** "2 passkeys and email codes", "Passkey only", or "Email codes only". @param {import('../stores/users.js').UserSummary} user */
 function signInSummary(user) {
@@ -321,6 +516,11 @@ onKeyStroke('/', (event) => {
 .tag--banned {
   color: var(--q-negative);
   background: color-mix(in srgb, var(--q-negative) 12%, transparent);
+}
+.bulk {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
 }
 .toolbar__search {
   width: 300px;

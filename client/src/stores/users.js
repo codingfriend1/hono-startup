@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { reactive, shallowRef } from 'vue'
 import { useBetterAuthAdmin } from 'quasar-app-extension-better-auth-quasar'
-import { adminAction, api, request } from '../lib/api.js'
+import { ApiError, adminAction, api, request } from '../lib/api.js'
+import { downloadJson, withSudo } from '../lib/sudo.js'
 
 /**
  * @typedef {object} UserSummary
@@ -30,7 +31,7 @@ import { adminAction, api, request } from '../lib/api.js'
 /**
  * @typedef {object} UserQuery
  * @property {string} [q]
- * @property {'admin' | 'user'} [role]
+ * @property {'staff' | 'viewer' | 'support' | 'admin' | 'user'} [role]
  * @property {'active' | 'banned'} [status]
  * @property {'on' | 'off'} [emailSignIn]
  * @property {'createdAt' | 'email' | 'name'} [sort]
@@ -104,6 +105,44 @@ export const useUsersStore = defineStore('users', () => {
     return load(id)
   }
 
+  /**
+   * Runs one change on many people, one at a time. Stops if the passkey check is cancelled.
+   * Doesn't reload each person; reload the list afterwards.
+   *
+   * @param {string[]} ids
+   * @param {'ban' | 'unban' | 'signOut' | 'remove'} kind
+   * @param {{ reason?: string, days?: number }} [options] For bans.
+   * @returns {Promise<{ done: string[], failed: { id: string, message: string }[] }>}
+   */
+  async function bulk(ids, kind, { reason, days } = {}) {
+    /** @type {Record<typeof kind, (id: string) => Promise<any>>} */
+    const actions = {
+      ban: (id) =>
+        admin.banUser(id, {
+          ...(reason ? { reason } : {}),
+          ...(days ? { expiresIn: days * 86_400 } : {}),
+        }),
+      unban: (id) => admin.unbanUser(id),
+      signOut: (id) => admin.revokeUserSessions(id),
+      remove: (id) => admin.removeUser(id),
+    }
+    /** @type {string[]} */
+    const done = []
+    /** @type {{ id: string, message: string }[]} */
+    const failed = []
+    for (const id of ids) {
+      try {
+        await adminAction(actions[kind](id))
+        done.push(id)
+        delete details[id] // changed or gone; loads again when opened
+      } catch (problem) {
+        if (problem instanceof ApiError && problem.code === 'CANCELLED') break
+        failed.push({ id, message: /** @type {Error} */ (problem).message })
+      }
+    }
+    return { done, failed }
+  }
+
   return {
     items,
     total,
@@ -122,12 +161,24 @@ export const useUsersStore = defineStore('users', () => {
       ),
     /** @param {string} id */
     unban: (id) => change(id, admin.unbanUser(id)),
-    /** @param {string} id @param {'admin' | 'user'} role */
+    /** @param {string} id @param {string} role Such as `support`. */
     setRole: (id, role) => change(id, admin.setRole(id, role)),
     /** @param {string} id @param {boolean} enabled */
     setEmailSignIn: (id, enabled) => change(id, admin.setEmailSignIn(id, enabled)),
     /** @param {string} id */
     signOutEverywhere: (id) => change(id, admin.revokeUserSessions(id)),
+    /**
+     * Downloads everything stored about this person, for an access request.
+     *
+     * @param {string} id
+     */
+    async exportData(id) {
+      const data = await withSudo(() =>
+        request(() => api.api.admin.users[':id'].export.$get({ param: { id } })),
+      )
+      downloadJson(data, `user-${id}.json`)
+    },
+    bulk,
     /** @param {string} id */
     async remove(id) {
       await adminAction(admin.removeUser(id))

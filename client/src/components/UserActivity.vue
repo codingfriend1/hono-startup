@@ -64,7 +64,7 @@ const KINDS = [
   { label: 'Sign-ins', value: 'sign-ins', query: { action: 'auth /sign-in' } },
   { label: 'Failed', value: 'problems', query: { outcome: 'problems' } },
   { label: 'Passkeys', value: 'passkeys', query: { action: 'auth /passkey' } },
-  { label: 'By admins', value: 'admin', query: { action: 'auth /admin' } },
+  { label: 'By staff', value: 'admin', query: { action: 'auth /admin' } },
 ]
 
 const kind = shallowRef('all')

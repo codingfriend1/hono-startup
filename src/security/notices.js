@@ -263,7 +263,7 @@ async function roleChanged(alerts, tell, appName, staff, previous, changed) {
  *
  * @param {import('./alerts.js').AlertSource} alerts
  * @param {UserRow} person
- * @param {UserRow | null | undefined} by Who gave it; none when it came from ADMIN_EMAILS.
+ * @param {UserRow | null | undefined} by Who gave it; none for a new account.
  * @param {string | null} [was] Their role before, if they had an account.
  */
 export async function newStaffAlert(alerts, person, by, was = null) {
@@ -275,7 +275,7 @@ export async function newStaffAlert(alerts, person, by, was = null) {
     lines: [
       by
         ? `${by.email} changed ${person.email}'s role from "${was ?? 'user'}" to "${person.role}".`
-        : `${person.email} signed up and got the "${person.role}" role from ADMIN_EMAILS.`,
+        : `${person.email}'s account was created with the "${person.role}" role (from ADMIN_EMAILS, or by an admin).`,
       'If this was not expected, change their role back and sign them out everywhere.',
     ],
   })

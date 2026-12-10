@@ -42,6 +42,7 @@ import { onMounted, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useBetterAuthStore } from 'quasar-app-extension-better-auth-quasar'
 import { passkeyIcon } from '../lib/icons.js'
+import { STAFF_ROLES } from '../lib/roles.js'
 
 const auth = useBetterAuthStore()
 const route = useRoute()
@@ -61,7 +62,7 @@ function goOn() {
 
 onMounted(async () => {
   await auth.ready()
-  if (!auth.hasRole('admin')) return void router.replace({ name: 'no-access' })
+  if (!auth.hasRole([...STAFF_ROLES])) return void router.replace({ name: 'no-access' })
   if (auth.session?.signInMethod === 'passkey') return void goOn()
   const { data } = await auth.listPasskeys()
   mode.value = data?.length ? 'use' : 'add'

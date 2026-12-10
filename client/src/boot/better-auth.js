@@ -1,6 +1,8 @@
 import { Dialog } from 'quasar'
 import { defineBetterAuth } from 'quasar-app-extension-better-auth-quasar'
 import SudoDialog from '../components/SudoDialog.vue'
+import { api, request } from '../lib/api.js'
+import { downloadJson } from '../lib/sudo.js'
 
 /**
  * Sign-in for the panel, from better-auth-quasar. The panel is on the same origin as the
@@ -30,6 +32,9 @@ export default defineBetterAuth({
         .onOk(() => resolve(true))
         .onCancel(() => resolve(false))
     }),
+  // "Download your data" on the account page: everything the app stores about you.
+  onDataExportRequest: async () =>
+    downloadJson(await request(() => api.api.account.export.$get()), 'my-data.json'),
   // The server writes its error details for people, so show them.
   errorMessages: 'server',
   messages: {

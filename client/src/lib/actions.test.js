@@ -39,4 +39,14 @@ group('describe', () => {
       'Deleted /api/notes/7',
     )
   })
+
+  it('names exports, alerts, and the daily job', () => {
+    expect(describe({ action: 'GET /api/admin/users/abc123/export', outcome: 'success' })).toBe(
+      "Downloaded a user's data",
+    )
+    expect(describe({ action: 'alert new-staff', outcome: 'success' })).toBe(
+      'Alert: new staff member',
+    )
+    expect(describe({ action: 'cron daily', outcome: 'failure' })).toBe('Daily job failed')
+  })
 })

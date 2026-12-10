@@ -1,6 +1,6 @@
 <template>
   <span class="badges">
-    <span v-if="isAdmin" class="badge badge--admin">Admin</span>
+    <span v-if="role" class="badge badge--admin">{{ roleLabel(role) }}</span>
     <span v-if="user.banned" class="badge badge--banned" :title="banTitle">
       {{ user.banExpires ? `Banned until ${dateTime(user.banExpires)}` : 'Banned' }}
     </span>
@@ -13,6 +13,7 @@
 <script setup>
 import { computed } from 'vue'
 import { dateTime } from '../lib/format.js'
+import { roleLabel, staffRole } from '../lib/roles.js'
 
 const props = defineProps({
   user: {
@@ -21,7 +22,7 @@ const props = defineProps({
   },
 })
 
-const isAdmin = computed(() => props.user.role.split(',').some((role) => role.trim() === 'admin'))
+const role = computed(() => staffRole(props.user.role))
 const banTitle = computed(() => props.user.banReason ?? 'No reason given')
 </script>
 

@@ -106,7 +106,9 @@ export const healthRoutes = createRouter().openapi(
         ok: Boolean(env.TURNSTILE_SECRET_KEY) || ENVIRONMENT !== 'production',
         detail: env.TURNSTILE_SECRET_KEY
           ? 'Turnstile protects the forms that send email'
-          : 'TURNSTILE_SECRET_KEY is not set (required in production)',
+          : ENVIRONMENT === 'production'
+            ? 'Set TURNSTILE_SECRET_KEY: sign-in emails have no bot check'
+            : 'Turnstile is off here; production requires TURNSTILE_SECRET_KEY',
       },
       {
         name: 'Audit archive',

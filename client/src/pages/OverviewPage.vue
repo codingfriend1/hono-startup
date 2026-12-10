@@ -55,7 +55,7 @@
         v-else-if="!loading"
         class="surface"
         title="No admin changes yet"
-        body="Bans, role changes, and other changes admins make will show here."
+        body="Bans, role changes, and other changes staff make will show here."
       />
     </section>
   </q-page>
@@ -130,9 +130,9 @@ const groups = computed(() => {
         },
         { label: 'With a passkey', value: s?.users.withPasskey ?? 0, to: { name: 'users' } },
         {
-          label: 'Admins',
-          value: s?.users.admins ?? 0,
-          to: { name: 'users', query: { role: 'admin' } },
+          label: 'Staff',
+          value: s?.users.staff ?? 0,
+          to: { name: 'users', query: { role: 'staff' } },
         },
         {
           label: 'Banned',

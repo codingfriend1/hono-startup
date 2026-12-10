@@ -14,7 +14,7 @@
           <img :src="mark" alt="" width="28" height="28" />
           <div class="col q-ml-sm ellipsis">
             <div class="nav__app ellipsis">{{ server.info?.appName ?? 'Admin' }}</div>
-            <div class="muted small">Admin</div>
+            <div class="muted small">{{ server.info ? roleLabel(server.info.role) : 'Admin' }}</div>
           </div>
         </div>
 
@@ -116,16 +116,19 @@ import { useBetterAuthStore } from 'quasar-app-extension-better-auth-quasar'
 import mark from '../assets/mark.svg'
 import CommandPalette from '../components/CommandPalette.vue'
 import UserAvatar from '../components/UserAvatar.vue'
+import { roleLabel } from '../lib/roles.js'
 import { useServerStore } from '../stores/server.js'
 import {
   accountIcon,
   auditIcon,
   autoThemeIcon,
   darkIcon,
+  healthIcon,
   lightIcon,
   menuIcon,
   moreIcon,
   overviewIcon,
+  reviewIcon,
   searchIcon,
   signOutIcon,
   usersIcon,
@@ -148,6 +151,8 @@ const links = [
   { name: 'overview', label: 'Overview', icon: overviewIcon },
   { name: 'users', label: 'Users', icon: usersIcon },
   { name: 'audit', label: 'Audit log', icon: auditIcon },
+  { name: 'access-review', label: 'Access review', icon: reviewIcon },
+  { name: 'health', label: 'Health', icon: healthIcon },
 ]
 
 const environment = computed(() => server.info?.environment)
