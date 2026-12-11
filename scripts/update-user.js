@@ -18,17 +18,22 @@ import { parseArgs } from 'node:util'
 export async function updateUserFromArgs({ script, column, value, done }) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { remote: { type: 'boolean', default: false } },
+    options: {
+      remote: { type: 'boolean', default: false },
+      config: { type: 'string', default: 'wrangler.jsonc' },
+    },
   })
   const email = positionals[0]?.trim().toLowerCase()
   if (!email || !/^[^\s@'"]+@[^\s@'"]+$/.test(email)) {
-    console.error(`Usage: npm run ${script} -- you@example.com [--remote]`)
+    console.error(
+      `Usage: npm run ${script} -- you@example.com [--remote] [--config wrangler.private.jsonc]`,
+    )
     process.exit(1)
   }
 
-  const usesD1 = readFileSync('wrangler.jsonc', 'utf8').includes('"d1_databases"')
+  const usesD1 = readFileSync(values.config ?? 'wrangler.jsonc', 'utf8').includes('"d1_databases"')
   const changed = usesD1
-    ? updateInD1(email, column, value, values.remote ?? false)
+    ? updateInD1(email, column, value, values.remote ?? false, values.config ?? 'wrangler.jsonc')
     : await updateInPostgres(email, column, value)
 
   if (changed) {
@@ -44,8 +49,9 @@ export async function updateUserFromArgs({ script, column, value, done }) {
  * @param {string} column
  * @param {string | boolean} value
  * @param {boolean} remote
+ * @param {string} config The Wrangler config, such as wrangler.private.jsonc.
  */
-function updateInD1(email, column, value, remote) {
+function updateInD1(email, column, value, remote, config) {
   // SQLite stores booleans as 1 and 0. Strings come from the script, not the user.
   const literal = typeof value === 'boolean' ? Number(value) : `'${value}'`
   const output = execFileSync(
@@ -55,6 +61,8 @@ function updateInD1(email, column, value, remote) {
       'd1',
       'execute',
       'DB',
+      '--config',
+      config,
       ...(remote ? ['--remote', '--env', 'production'] : ['--local']),
       '--json',
       '--command',

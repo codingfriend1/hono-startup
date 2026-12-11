@@ -5,6 +5,7 @@
  *
  *   npm run enable-email-sign-in -- you@example.com             local D1 database
  *   npm run enable-email-sign-in -- you@example.com --remote    production D1 database
+ *   Add --config wrangler.private.jsonc to use another Wrangler config.
  *   DATABASE_URL="postgres://..." npm run enable-email-sign-in -- you@example.com    Neon
  */
 import { updateUserFromArgs } from './update-user.js'
