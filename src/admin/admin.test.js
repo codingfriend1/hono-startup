@@ -257,3 +257,35 @@ describe('email sign-in setting', () => {
     expect((await body(response)).code).toBe('passkey-required')
   })
 })
+
+describe('POST /api/admin/users/{id}/reset-passkeys', () => {
+  it("removes someone's passkeys, signs them out, and tells them", async () => {
+    const { post, idOf, db, emails } = await withPeople()
+    await db.run(sql`update "user" set email_sign_in_enabled = 0 where email = 'ada@example.com'`)
+    const response = await post(`/api/admin/users/${idOf('ada@example.com')}/reset-passkeys`, {})
+    expect(response.status).toBe(200)
+    expect(await body(response)).toEqual({ removed: 1 })
+    const [row] = await db.all(sql`select email_sign_in_enabled as on_, (select count(*) from
+      passkey where user_id = u.id) as passkeys, (select count(*) from session where
+      user_id = u.id) as sessions from "user" u where email = 'ada@example.com'`)
+    expect(row).toEqual({ on_: 1, passkeys: 0, sessions: 0 })
+    expect(emails.at(-1)).toMatchObject({ to: 'ada@example.com' })
+    expect(emails.at(-1)?.subject).toMatch(/passkeys were reset/)
+  })
+
+  it('is for admins only, and not on yourself', async () => {
+    const test = await withPeople()
+    const own = await test.post(
+      `/api/admin/users/${test.idOf('boss@example.com')}/reset-passkeys`,
+      {},
+    )
+    expect(own.status).toBe(400)
+    const helper = await test.signInAdmin('helper@example.com')
+    await test.run(sql`update "user" set role = 'support' where email = 'helper@example.com'`)
+    const denied = await test.request(
+      `/api/admin/users/${test.idOf('ada@example.com')}/reset-passkeys`,
+      { method: 'POST', headers: { cookie: helper } },
+    )
+    expect(denied.status).toBe(403)
+  })
+})

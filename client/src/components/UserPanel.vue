@@ -108,6 +108,19 @@
                   <q-item-section avatar><q-icon :name="signOutIcon" /></q-item-section>
                   <q-item-section>Sign out everywhere</q-item-section>
                 </q-item>
+                <q-item
+                  v-if="server.can('setRole')"
+                  v-close-popup
+                  clickable
+                  :disable="isSelf || !user.passkeyList.length"
+                  @click="resetPasskeys"
+                >
+                  <q-item-section avatar><q-icon :name="passkeyIcon" /></q-item-section>
+                  <q-item-section>
+                    <q-item-label>Reset passkeys</q-item-label>
+                    <q-item-label caption>For a lost passkey. They'll add a new one.</q-item-label>
+                  </q-item-section>
+                </q-item>
                 <q-item v-close-popup clickable :to="{ name: 'audit', query: { userId: user.id } }">
                   <q-item-section avatar><q-icon :name="auditIcon" /></q-item-section>
                   <q-item-section>Open their audit log</q-item-section>
@@ -446,6 +459,22 @@ function turnEmailSignIn(enabled) {
     done: enabled ? 'Email codes turned on' : 'Email codes turned off',
     undo: () => users.setEmailSignIn(id.value, !enabled),
   })
+}
+
+function resetPasskeys() {
+  const email = user.value?.email ?? ''
+  $q.dialog({
+    title: `Reset ${email}'s passkeys?`,
+    message:
+      "Do this only after you've confirmed it's really them, such as on a call. It removes all their passkeys, signs them out everywhere, and turns email codes on. They then sign in with an email code and add a new passkey.",
+    cancel: { flat: true, noCaps: true, label: 'Cancel' },
+    ok: { unelevated: true, noCaps: true, color: 'negative', label: 'Reset passkeys' },
+    persistent: false,
+  }).onOk(() =>
+    act('passkeys', () => users.resetPasskeys(id.value), {
+      done: `Reset ${email}'s passkeys`,
+    }),
+  )
 }
 
 function signOutEverywhere() {

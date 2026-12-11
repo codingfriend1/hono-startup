@@ -30,6 +30,20 @@
       or Safari.
     </p>
 
+    <q-expansion-item
+      v-if="mode === 'use'"
+      dense
+      dense-toggle
+      label="Lost your passkey?"
+      header-class="text-primary small q-px-none q-mt-md"
+    >
+      <p class="muted small q-mt-sm q-mb-none">
+        Ask another admin to open your account under Users and choose Reset passkeys. If you're the
+        only admin, run <code>npm run reset-passkeys -- {{ auth.user?.email }} --remote</code>
+        from the project. Then sign in with an email code and add a new passkey.
+      </p>
+    </q-expansion-item>
+
     <div class="row justify-between items-center q-mt-lg small">
       <span class="muted ellipsis">{{ auth.user?.email }}</span>
       <q-btn flat dense no-caps color="primary" label="Use another account" @click="signOut" />
