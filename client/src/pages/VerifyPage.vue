@@ -83,6 +83,9 @@ async function addThenUse() {
   const added = await auth.addPasskey()
   busy.value = false
   if (added.error) return void (error.value = added.error.message)
+  // A first passkey counts as a passkey sign-in (see src/auth.js), so no second prompt.
+  await auth.refresh()
+  if (auth.session?.signInMethod === 'passkey') return void goOn()
   mode.value = 'use'
   await use()
 }
