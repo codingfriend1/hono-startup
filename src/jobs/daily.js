@@ -15,6 +15,7 @@
 import { createLogger, serializeError } from '@codingfriend1/hono-kit'
 import { readSettings } from '../settings.js'
 import { adapter } from '../db.js'
+import { relations } from '../relations.js'
 import { recordAudit } from '../audit/audit.js'
 import { archiveAuditLog } from '../audit/archive.js'
 import { purgeExpired } from '../retention/purge.js'
@@ -81,7 +82,7 @@ export async function runDaily(env) {
       format: ENVIRONMENT === 'development' ? 'pretty' : 'json',
     },
   )
-  const { db, close } = await adapter().connect(env)
+  const { db, close } = await adapter({ relations }).connect(env)
   try {
     const { results, errors } = await runDailySteps(db, env, { logger })
     logger.info('daily job done', results)

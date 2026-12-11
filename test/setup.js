@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { testApp } from '@codingfriend1/hono-kit/test'
 import { testDatabase } from '@codingfriend1/hono-kit/d1/test'
 import { app } from '../src/index.js'
+import { relations } from '../src/relations.js'
 
 /**
  * A fresh app on an in-memory database, with `request`, `fetch`, `signIn`, `signInAdmin`,
@@ -10,7 +11,7 @@ import { app } from '../src/index.js'
  * @param {Record<string, unknown>} [env] Settings to override, such as `{ ADMIN_EMAILS: 'a@example.com' }`.
  */
 export async function setup(env) {
-  const test = testApp(app, { db: await testDatabase(), env })
+  const test = testApp(app, { db: await testDatabase({ relations }), env })
 
   /** Runs a raw SQL statement on the test database. @param {import('drizzle-orm').SQL} statement */
   const run = (statement) => test.db.run(statement)

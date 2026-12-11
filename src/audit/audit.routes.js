@@ -1,6 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import { and, eq, getColumns, gte, isNull, lt, not, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
+import { createSchemaFactory } from 'drizzle-orm/zod'
 import { createRouter, pageOf, pageQuery, paginate } from '@codingfriend1/hono-kit'
 import { contains, startsWith, user } from '../db.js'
 import { requireStaff } from '../admin/policy.js'
@@ -24,31 +25,21 @@ async function involving(db, userId) {
   return or(byId, and(isNull(auditLog.actorId), eq(auditLog.email, person.email.toLowerCase())))
 }
 
-const AuditEntry = z
-  .object({
-    id: z.string(),
-    action: z.string(),
-    outcome: z.string(),
-    status: z.number().nullable(),
-    actorId: z.string().nullable(),
-    impersonatorId: z.string().nullable(),
-    targetId: z.string().nullable(),
+// The entry schema comes from the table, as in Drizzle's docs; only dates and extras are added.
+const { createSelectSchema } = createSchemaFactory({ zodInstance: z })
+
+const AuditEntry = createSelectSchema(auditLog, {
+  email: (s) =>
+    s.openapi({ description: 'The email the request was for, such as a sign-in attempt' }),
+  details: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: z.iso.datetime(),
+})
+  .extend({
     actorEmail: z
       .string()
       .nullable()
       .openapi({ description: "Null when there's no actor or the account is gone" }),
     targetEmail: z.string().nullable(),
-    email: z
-      .string()
-      .nullable()
-      .openapi({ description: 'The email the request was for, such as a sign-in attempt' }),
-    method: z.string(),
-    path: z.string(),
-    ip: z.string().nullable(),
-    userAgent: z.string().nullable(),
-    requestId: z.string().nullable(),
-    details: z.record(z.string(), z.unknown()).nullable(),
-    createdAt: z.iso.datetime(),
   })
   .openapi('AuditEntry')
 

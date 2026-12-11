@@ -19,6 +19,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
+import { createSchemaFactory } from 'drizzle-orm/zod'
 import { createRouter, problems } from '@codingfriend1/hono-kit'
 import { contains, passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
@@ -32,22 +33,30 @@ import { mailer } from '../mail.js'
 import * as emails from '../emails.js'
 import { fromRequest, raiseAlert } from '../security/alerts.js'
 
-const UserSummary = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    email: z.string(),
-    emailVerified: z.boolean(),
-    role: z.string(),
-    banned: z
-      .boolean()
-      .openapi({ description: 'Banned now. An expired ban counts as not banned.' }),
-    banReason: z.string().nullable(),
-    banExpires: z.iso.datetime().nullable(),
-    emailSignInEnabled: z.boolean(),
+// Schemas come from the tables, as in Drizzle's docs: pick the columns, then swap dates
+// for the ISO strings the JSON carries.
+const { createSelectSchema } = createSchemaFactory({ zodInstance: z })
+
+const UserSummary = createSelectSchema(user, {
+  banned: z.boolean().openapi({ description: 'Banned now. An expired ban counts as not banned.' }),
+  banExpires: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+})
+  .pick({
+    id: true,
+    name: true,
+    email: true,
+    emailVerified: true,
+    role: true,
+    banned: true,
+    banReason: true,
+    banExpires: true,
+    emailSignInEnabled: true,
+    createdAt: true,
+  })
+  .extend({
     passkeys: z.number(),
     lastActiveAt: z.iso.datetime().nullable().openapi({ description: 'Latest session activity' }),
-    createdAt: z.iso.datetime(),
   })
   .openapi('UserSummary')
 
@@ -58,24 +67,25 @@ const UserDetail = UserSummary.extend({
     failedLast30Days: z.number().openapi({ description: 'Failed attempts on their email' }),
   }),
   passkeyList: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string().nullable(),
-      deviceType: z.string(),
-      backedUp: z.boolean(),
-      createdAt: z.iso.datetime().nullable(),
+    createSelectSchema(passkey, { createdAt: z.iso.datetime().nullable() }).pick({
+      id: true,
+      name: true,
+      deviceType: true,
+      backedUp: true,
+      createdAt: true,
     }),
   ),
   sessions: z.array(
-    z.object({
-      id: z.string(),
-      signInMethod: z.string().nullable(),
-      ipAddress: z.string().nullable(),
-      userAgent: z.string().nullable(),
-      createdAt: z.iso.datetime(),
-      lastActiveAt: z.iso.datetime(),
-      expiresAt: z.iso.datetime(),
-    }),
+    createSelectSchema(session, { createdAt: z.iso.datetime(), expiresAt: z.iso.datetime() })
+      .pick({
+        id: true,
+        signInMethod: true,
+        ipAddress: true,
+        userAgent: true,
+        createdAt: true,
+        expiresAt: true,
+      })
+      .extend({ lastActiveAt: z.iso.datetime() }),
   ),
 }).openapi('UserDetail')
 
@@ -310,25 +320,19 @@ export const adminRoutes = createRouter()
   })
   .openapi(getUser, async (c) => {
     const { id } = c.req.valid('param')
-    const [row] = await c.var.db
-      .select({ ...getColumns(user), passkeys: passkeyCount, lastActiveAt: lastActive })
-      .from(user)
-      .where(eq(user.id, id))
+    const row = await c.var.db.query.user.findFirst({
+      where: { id },
+      with: {
+        passkeys: { orderBy: { createdAt: 'desc' } },
+        sessions: { where: { expiresAt: { gt: new Date() } }, orderBy: { updatedAt: 'desc' } },
+      },
+    })
     if (!row) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
+    const { passkeys, sessions } = row
     const month = ago(30 * DAY)
     const signIn = inArray(auditLog.action, SIGN_IN_ACTIONS)
     const attempted = eq(auditLog.email, row.email.toLowerCase())
-    const [passkeys, sessions, [last], [recent], [failed]] = await Promise.all([
-      c.var.db
-        .select()
-        .from(passkey)
-        .where(eq(passkey.userId, id))
-        .orderBy(desc(passkey.createdAt)),
-      c.var.db
-        .select()
-        .from(session)
-        .where(and(eq(session.userId, id), gt(session.expiresAt, new Date())))
-        .orderBy(desc(session.updatedAt)),
+    const [[last], [recent], [failed]] = await Promise.all([
       c.var.db
         .select({ at: auditLog.createdAt })
         .from(auditLog)
@@ -355,7 +359,11 @@ export const adminRoutes = createRouter()
     ])
     return c.json(
       {
-        ...toSummary(row),
+        ...toSummary({
+          ...row,
+          passkeys: passkeys.length,
+          lastActiveAt: sessions[0]?.updatedAt.getTime() ?? null,
+        }),
         signIns: {
           lastAt: iso(last?.at),
           last30Days: recent.n,
