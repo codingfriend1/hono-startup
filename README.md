@@ -112,7 +112,7 @@ After that, admins manage people in the admin panel at `/admin`, or through Bett
 
 ### Lost passkeys
 
-Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (add `--config wrangler.private.jsonc` for another Wrangler config, as with `make-admin`) (it skips the audit log, like `make-admin`). Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
+Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (or `npm run reset-passkeys:private` for `wrangler.private.jsonc`). It skips the audit log, like `make-admin`. Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
 
 ### Staff roles
 
@@ -279,26 +279,26 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 `wrangler.jsonc` holds example values, so you can keep this repository public. Put your own in files Git ignores:
 
 - **Local settings:** add them to `.dev.vars`. In `npm run dev`, its values override `vars` with the same name, such as `APP_NAME`, `EMAIL_FROM`, `ALLOWED_ORIGINS` or `ADMIN_EMAILS`. It's never deployed.
-- **Production settings:** bindings such as the D1 `database_id` can't go in `.dev.vars`. Copy `wrangler.jsonc` to `wrangler.private.jsonc` and fill in `env.production` there. Then use the `:private` scripts: `npm run db:migrate:remote:private` and `npm run deploy:private` (and `npm run dev:private` to run locally with that file).
+- **Production settings:** bindings such as the D1 `database_id` can't go in `.dev.vars`. Copy `wrangler.jsonc` to `wrangler.private.jsonc` and fill in `env.production` there. Then use the `:private` scripts, such as `npm run db:migrate:remote:private`, `npm run deploy:private`, `npm run dev:private` (to run locally with that file), and `npm run make-admin:private`. Every script that uses Wrangler names its config with `--config`, so you can always see which file it uses.
 
 ## Scripts
 
-| Script                                  | Does                                         |
-| --------------------------------------- | -------------------------------------------- |
-| `npm run dev`                           | Local server with live reload                |
-| `npm test`                              | Run server and admin panel unit tests        |
-| `npm run test:e2e`                      | Playwright test of the admin panel           |
-| `npm run dev:admin`                     | Admin panel with hot reload on port 9000     |
-| `npm run build:admin`                   | Build the admin panel into `client/dist`     |
-| `npm run check`                         | Lint, type check, and test                   |
-| `npm run format`                        | Format with Prettier                         |
-| `npm run db:generate`                   | Create a migration from table changes        |
-| `npm run make-admin -- email`           | Give an existing user the admin role         |
-| `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
-| `npm run reset-passkeys -- email`       | Remove a locked-out admin's passkeys         |
-| `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
-| `npm run deploy`                        | Build the admin panel and deploy production  |
-| `npm run deploy:private`                | Same, using `wrangler.private.jsonc`         |
+| Script                                  | Does                                                                                                                                     |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                           | Local server with live reload                                                                                                            |
+| `npm test`                              | Run server and admin panel unit tests                                                                                                    |
+| `npm run test:e2e`                      | Playwright test of the admin panel                                                                                                       |
+| `npm run dev:admin`                     | Admin panel with hot reload on port 9000                                                                                                 |
+| `npm run build:admin`                   | Build the admin panel into `client/dist`                                                                                                 |
+| `npm run check`                         | Lint, type check, and test                                                                                                               |
+| `npm run format`                        | Format with Prettier                                                                                                                     |
+| `npm run db:generate`                   | Create a migration from table changes                                                                                                    |
+| `npm run make-admin -- email`           | Give an existing user the admin role                                                                                                     |
+| `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user                                                                                                    |
+| `npm run reset-passkeys -- email`       | Remove a locked-out admin's passkeys                                                                                                     |
+| `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc`                                                                                             |
+| `npm run deploy`                        | Build the admin panel and deploy production                                                                                              |
+| `npm run <script>:private`              | `dev`, `db:migrate:local`, `db:migrate:remote`, `make-admin`, `enable-email-sign-in`, and `reset-passkeys` with `wrangler.private.jsonc` |
 
 ## Adding more later
 

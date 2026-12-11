@@ -6,7 +6,7 @@
  *
  *   npm run reset-passkeys -- you@example.com             local D1 database
  *   npm run reset-passkeys -- you@example.com --remote    production D1 database
- *   npm run reset-passkeys -- you@example.com --config wrangler.private.jsonc    another config
+ *   npm run reset-passkeys:private -- you@example.com            same, with wrangler.private.jsonc
  *   DATABASE_URL="postgres://..." npm run reset-passkeys -- you@example.com    Neon
  *
  * Like make-admin, this goes straight to the database, so it skips the audit log.
