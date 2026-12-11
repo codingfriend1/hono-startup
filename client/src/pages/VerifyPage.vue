@@ -62,7 +62,7 @@ function goOn() {
 
 onMounted(async () => {
   await auth.ready()
-  if (!auth.hasRole([...STAFF_ROLES])) return void router.replace({ name: 'no-access' })
+  if (!auth.hasRole([...STAFF_ROLES])) return void router.replace({ name: 'me' })
   if (auth.session?.signInMethod === 'passkey') return void goOn()
   const { data } = await auth.listPasskeys()
   mode.value = data?.length ? 'use' : 'add'

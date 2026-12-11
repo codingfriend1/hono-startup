@@ -1,6 +1,7 @@
 import { STAFF_ROLES } from '../lib/roles.js'
 
-/** Pages of the panel, for every staff role. Everyone else goes to sign in or to /no-access. */
+/** Pages of the panel, for every staff role. Everyone else signed in gets
+ * /me, where they can still manage their own account. */
 const admin = { roles: [...STAFF_ROLES] }
 
 /** @type {import('vue-router').RouteRecordRaw[]} */
@@ -73,10 +74,10 @@ const routes = [
         meta: { requiresAuth: true, title: 'Use your passkey' },
       },
       {
-        path: 'no-access',
-        name: 'no-access',
-        component: () => import('../pages/NoAccessPage.vue'),
-        meta: { title: 'No access' },
+        path: 'me',
+        name: 'me',
+        component: () => import('../pages/MyAccountPage.vue'),
+        meta: { requiresAuth: true, title: 'Your account' },
       },
       {
         path: ':catchAll(.*)*',

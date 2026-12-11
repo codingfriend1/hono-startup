@@ -16,7 +16,7 @@ export default defineBetterAuth({
     account: '/account',
     afterSignIn: '/',
     afterSignOut: '/sign-in',
-    noAccess: '/no-access',
+    noAccess: '/me', // people without a staff role manage their own account there
   },
   // In production the server requires Turnstile on email codes (see `captcha` in
   // src/auth.js). Build with ADMIN_TURNSTILE_SITE_KEY set; without it the check is off.
