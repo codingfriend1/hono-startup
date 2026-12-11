@@ -17,8 +17,8 @@ import { emailOTP } from 'better-auth/plugins/email-otp'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
-import { authDatabase, defineConfig, list } from '@codingfriend1/hono-kit'
-import { z } from 'zod'
+import { authDatabase } from '@codingfriend1/hono-kit'
+import { readSettings } from './settings.js'
 import * as emails from './emails.js'
 import { auditAuthEvent } from './audit/audit.js'
 import {
@@ -32,17 +32,6 @@ import { STAFF_ROLES, ac, grantsStaff, roles } from './admin/roles.js'
 import { mailer } from './mail.js'
 import { fromRequest, raiseAlert } from './security/alerts.js'
 import { newStaffAlert, notifyAfter, rememberBefore } from './security/notices.js'
-
-const secrets = defineConfig({
-  BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
-  EMAIL_FROM: z.email(),
-  TURNSTILE_SECRET_KEY: z.string().optional(),
-  // Comma-separated. These people become admins when their account is created.
-  ADMIN_EMAILS: list().optional(),
-  // Where replies to account recovery emails go. Defaults to EMAIL_FROM, so set it if that
-  // address isn't read.
-  SUPPORT_EMAIL: z.email().optional(),
-})
 
 /**
  * Whether email codes and magic links may sign in to this user. New users may.
@@ -70,14 +59,17 @@ const forbidden = ({ code, message }) =>
  * @param {import('hono').Context} c
  */
 export function createAuth(c) {
-  const { APP_NAME, APP_URL, ALLOWED_ORIGINS, ENVIRONMENT } = c.var.config
   const {
+    APP_NAME,
+    APP_URL,
+    ALLOWED_ORIGINS,
+    ENVIRONMENT,
     BETTER_AUTH_SECRET,
     EMAIL_FROM,
     TURNSTILE_SECRET_KEY,
     ADMIN_EMAILS = [],
     SUPPORT_EMAIL = EMAIL_FROM,
-  } = secrets(c.env)
+  } = readSettings(c.env)
   const admins = ADMIN_EMAILS.map((email) => email.toLowerCase())
   if (ENVIRONMENT === 'production' && !TURNSTILE_SECRET_KEY) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
@@ -247,7 +239,7 @@ export function createAuth(c) {
         create: {
           // The first admin: anyone in ADMIN_EMAILS gets the admin role when they first sign in.
           // Safe because every sign-in method here proves the person owns the email.
-          // For users who already exist, run `npm run make-admin -- email`.
+          // For users who already exist, run `npm run user -- make-admin email`.
           before: async (user) =>
             admins.includes(user.email.toLowerCase())
               ? { data: { ...user, role: 'admin' } }

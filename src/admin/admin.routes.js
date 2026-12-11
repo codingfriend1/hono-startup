@@ -219,7 +219,7 @@ const resetPasskeys = createRoute({
   tags: ['Admin'],
   summary: "Remove all of one person's passkeys",
   description:
-    'For someone who lost their passkey. Removes their passkeys, signs them out everywhere, and turns email sign-in on, so they can sign in with an email code and add a new passkey. Admins only, with a recent passkey sign-in. Emails the person, alerts SECURITY_EMAIL, and is recorded in the audit log. For the last admin, use `npm run reset-passkeys`.',
+    'For someone who lost their passkey. Removes their passkeys, signs them out everywhere, and turns email sign-in on, so they can sign in with an email code and add a new passkey. Admins only, with a recent passkey sign-in. Emails the person, alerts SECURITY_EMAIL, and is recorded in the audit log. For the last admin, use `npm run user -- reset-passkeys`.',
   middleware: requireStaff({ user: ['set-role'] }, { sudo: true }),
   request: { params: z.object({ id: z.string() }) },
   responses: {

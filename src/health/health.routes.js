@@ -10,6 +10,7 @@ import { requireStaff } from '../admin/policy.js'
 import { DAILY_ACTION } from '../jobs/daily.js'
 import { MIGRATIONS } from './migrations.js'
 import { HOUR } from '../time.js'
+import { readSettings } from '../settings.js'
 import pkg from '../../package.json' with { type: 'json' }
 
 const Check = z.object({
@@ -70,7 +71,14 @@ export const healthRoutes = createRouter().openapi(
   }),
   async (c) => {
     const env = /** @type {Record<string, any>} */ (c.env)
-    const { APP_NAME, ENVIRONMENT } = c.var.config
+    const {
+      APP_NAME,
+      ENVIRONMENT,
+      SECURITY_EMAIL = [],
+      SUPPORT_EMAIL,
+      EMAIL_FROM,
+      TURNSTILE_SECRET_KEY,
+    } = readSettings(env)
     const applied = await appliedMigrations(c.var.db)
     const pending = applied ? MIGRATIONS.filter((name) => !applied.includes(name)) : []
     const [daily] = await c.var.db
@@ -81,31 +89,26 @@ export const healthRoutes = createRouter().openapi(
       .limit(1)
     const meta = env.CF_VERSION_METADATA
     const late = !daily || Date.now() - daily.createdAt.getTime() > LATE_HOURS * HOUR
-    const list = (/** @type {unknown} */ value) =>
-      String(value ?? '')
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean)
 
     const checks = [
       {
         name: 'Security alerts',
-        ok: list(env.SECURITY_EMAIL).length > 0,
-        detail: list(env.SECURITY_EMAIL).length
-          ? `Sent to ${list(env.SECURITY_EMAIL).join(', ')}`
+        ok: SECURITY_EMAIL.length > 0,
+        detail: SECURITY_EMAIL.length
+          ? `Sent to ${SECURITY_EMAIL.join(', ')}`
           : 'Set SECURITY_EMAIL so alerts are emailed. They are still recorded in the audit log.',
       },
       {
         name: 'Support mailbox',
-        ok: Boolean(env.SUPPORT_EMAIL) && env.SUPPORT_EMAIL !== env.EMAIL_FROM,
-        detail: env.SUPPORT_EMAIL
-          ? `Recovery and security email replies go to ${env.SUPPORT_EMAIL}`
+        ok: Boolean(SUPPORT_EMAIL) && SUPPORT_EMAIL !== EMAIL_FROM,
+        detail: SUPPORT_EMAIL
+          ? `Recovery and security email replies go to ${SUPPORT_EMAIL}`
           : 'Set SUPPORT_EMAIL to a mailbox someone reads; replies go to EMAIL_FROM now.',
       },
       {
         name: 'Bot check',
-        ok: Boolean(env.TURNSTILE_SECRET_KEY) || ENVIRONMENT !== 'production',
-        detail: env.TURNSTILE_SECRET_KEY
+        ok: Boolean(TURNSTILE_SECRET_KEY) || ENVIRONMENT !== 'production',
+        detail: TURNSTILE_SECRET_KEY
           ? 'Turnstile protects the forms that send email'
           : ENVIRONMENT === 'production'
             ? 'Set TURNSTILE_SECRET_KEY: sign-in emails have no bot check'
@@ -136,7 +139,7 @@ export const healthRoutes = createRouter().openapi(
           applied === null
             ? "Couldn't read d1_migrations"
             : pending.length
-              ? `Not applied: ${pending.join(', ')}. Run npm run db:migrate:remote.`
+              ? `Not applied: ${pending.join(', ')}. Run npm run db:migrate.`
               : `All ${MIGRATIONS.length} applied`,
       },
     ]

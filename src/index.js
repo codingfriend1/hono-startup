@@ -14,6 +14,7 @@ import {
   onError,
   notFound,
 } from '@codingfriend1/hono-kit'
+import { settings } from './settings.js'
 import { createAuth } from './auth.js'
 import { adapter } from './db.js'
 import { notes } from './notes/notes.routes.js'
@@ -29,7 +30,7 @@ import { runDaily } from './jobs/daily.js'
 const app = createRouter()
 
 app.use(requestId())
-app.use(config()) // validates the env into c.var.config; add fields like { STRIPE_KEY: z.string() }
+app.use(config(settings)) // checks every setting in src/settings.js into c.var.config
 app.use(logger())
 app.use(secureHeaders())
 app.use(cors())
