@@ -57,6 +57,21 @@ const NAMES = {
   'GET /api/admin/stats': { done: 'Viewed the overview' },
   'GET /api/admin/audit-log': { done: 'Viewed the audit log' },
   'GET /api/admin/info': { done: 'Opened the admin panel' },
+  'GET /api/admin/health': { done: 'Viewed the health page' },
+  'GET /api/admin/access-review': { done: 'Viewed the access review' },
+  'POST /api/admin/access-review': {
+    done: 'Recorded an access review',
+    failed: 'Access review failed',
+  },
+  'access review': { done: 'Completed an access review' },
+  'GET /api/account/export': { done: 'Downloaded their data' },
+  'cron daily': { done: 'Daily job ran', failed: 'Daily job failed' },
+  'alert failed-sign-ins': { done: 'Alert: many failed sign-ins' },
+  'alert new-staff': { done: 'Alert: new staff member' },
+  'alert bulk-delete': { done: 'Alert: many accounts deleted' },
+  'alert recovery-request': { done: 'Alert: account recovery email sent' },
+  'alert recovery-granted': { done: 'Alert: email sign-in turned back on' },
+  'alert access-review': { done: 'Alert: access review due' },
 }
 
 /** Quick filters for the audit log: what each one matches, by action prefix. */
@@ -66,6 +81,8 @@ export const ACTION_GROUPS = [
   { label: 'Admin changes', value: 'auth /admin' },
   { label: 'Account changes', value: 'auth /update-user' },
   { label: 'Admin views', value: 'GET /api/admin' },
+  { label: 'Security alerts', value: 'alert ' },
+  { label: 'Daily job', value: 'cron ' },
 ]
 
 /**
@@ -75,6 +92,9 @@ export const ACTION_GROUPS = [
  */
 export function describe(entry) {
   const name = NAMES[entry.action] ?? NAMES[entry.action.replace(/\/[0-9a-f-]{20,}$/i, '/{id}')]
+  if (/^GET \/api\/admin\/users\/.+\/export$/.test(entry.action)) {
+    return entry.outcome === 'success' ? "Downloaded a user's data" : 'Data download was blocked'
+  }
   if (
     entry.action === 'GET /api/admin/users/{id}' ||
     /^GET \/api\/admin\/users\/./.test(entry.action)

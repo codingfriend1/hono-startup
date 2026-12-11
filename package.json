@@ -15,7 +15,7 @@
     "dev:private": "wrangler dev -c wrangler.private.jsonc",
     "deploy:private": "npm run build:admin && wrangler deploy -c wrangler.private.jsonc --env production",
     "types": "wrangler types --strict-vars=false",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && node scripts/list-migrations.js",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote --env production",
     "db:migrate:remote:private": "wrangler d1 migrations apply DB --remote --env production -c wrangler.private.jsonc",
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.30",
-    "@codingfriend1/hono-kit": "^0.2.0",
+    "@codingfriend1/hono-kit": "^0.2.1",
     "better-auth": "^1.7.30",
     "drizzle-orm": "^1.0.0-rc.6",
     "hono": "^5.0.0",

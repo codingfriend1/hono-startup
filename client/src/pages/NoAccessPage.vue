@@ -1,10 +1,10 @@
 <template>
   <div>
-    <h1 class="page-title">This account isn't an admin</h1>
+    <h1 class="page-title">This account isn't staff</h1>
     <p class="muted q-mt-sm">
       You're signed in as <strong>{{ auth.user?.email ?? 'someone else' }}</strong>, which can't
-      open the admin panel. Ask an admin to give this account the admin role, or sign in with
-      another account.
+      open the admin panel. Ask an admin to give this account a staff role, or sign in with another
+      account.
     </p>
     <q-btn
       unelevated

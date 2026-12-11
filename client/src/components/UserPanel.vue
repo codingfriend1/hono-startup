@@ -42,10 +42,13 @@
           This is you. To keep at least one admin able to sign in, you can't ban, demote, or delete
           yourself here.
         </div>
+        <div v-else-if="locked" class="self muted small q-mt-md">
+          {{ user.email }} is staff. Only admins can change staff accounts.
+        </div>
 
         <div class="actions row q-gutter-sm q-mt-lg">
           <q-btn
-            v-if="user.banned"
+            v-if="user.banned && server.can('ban')"
             unelevated
             no-caps
             color="primary"
@@ -54,33 +57,52 @@
             @click="unban"
           />
           <q-btn
-            v-else
+            v-else-if="server.can('ban')"
             outline
             no-caps
             color="negative"
             :icon="banIcon"
             label="Ban"
-            :disable="isSelf"
+            :disable="isSelf || locked"
             :loading="busy === 'ban'"
             @click="ban"
           />
           <q-btn
+            v-if="server.can('setRole')"
             outline
             no-caps
             :icon="adminIcon"
-            :label="isAdmin ? 'Remove admin' : 'Make admin'"
+            :label="`Role: ${roleLabel(user.role)}`"
             :disable="isSelf"
             :loading="busy === 'role'"
             class="neutral"
-            @click="toggleAdmin"
-          />
+          >
+            <q-menu anchor="bottom left" self="top left">
+              <q-list style="max-width: 320px">
+                <q-item
+                  v-for="option in ROLES"
+                  :key="option.value"
+                  v-close-popup
+                  clickable
+                  :active="(staffRole(user.role) ?? 'user') === option.value"
+                  @click="setRole(option.value)"
+                >
+                  <q-item-section>
+                    <q-item-label>{{ option.label }}</q-item-label>
+                    <q-item-label caption>{{ option.description }}</q-item-label>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
+          </q-btn>
           <q-btn outline no-caps class="neutral" :icon="moreIcon" aria-label="More actions">
             <q-menu anchor="bottom right" self="top right">
               <q-list style="min-width: 220px">
                 <q-item
+                  v-if="server.can('revokeSessions')"
                   v-close-popup
                   clickable
-                  :disable="!user.sessions.length"
+                  :disable="!user.sessions.length || locked"
                   @click="signOutEverywhere"
                 >
                   <q-item-section avatar><q-icon :name="signOutIcon" /></q-item-section>
@@ -90,19 +112,28 @@
                   <q-item-section avatar><q-icon :name="auditIcon" /></q-item-section>
                   <q-item-section>Open their audit log</q-item-section>
                 </q-item>
-                <q-separator />
-                <q-item
-                  v-close-popup
-                  clickable
-                  class="text-negative"
-                  :disable="isSelf"
-                  @click="remove"
-                >
-                  <q-item-section avatar
-                    ><q-icon :name="deleteIcon" color="negative"
-                  /></q-item-section>
-                  <q-item-section>Delete account</q-item-section>
+                <q-item v-if="server.can('exportData')" v-close-popup clickable @click="exportData">
+                  <q-item-section avatar><q-icon :name="downloadIcon" /></q-item-section>
+                  <q-item-section>
+                    <q-item-label>Download their data</q-item-label>
+                    <q-item-label caption>For an access request. Recorded.</q-item-label>
+                  </q-item-section>
                 </q-item>
+                <template v-if="server.can('delete')">
+                  <q-separator />
+                  <q-item
+                    v-close-popup
+                    clickable
+                    class="text-negative"
+                    :disable="isSelf"
+                    @click="remove"
+                  >
+                    <q-item-section avatar
+                      ><q-icon :name="deleteIcon" color="negative"
+                    /></q-item-section>
+                    <q-item-section>Delete account</q-item-section>
+                  </q-item>
+                </template>
               </q-list>
             </q-menu>
           </q-btn>
@@ -160,7 +191,7 @@
             <q-item-section side>
               <q-toggle
                 :model-value="user.emailSignInEnabled"
-                :disable="busy === 'email'"
+                :disable="busy === 'email' || !server.can('update') || locked"
                 color="primary"
                 aria-label="Email codes can sign in"
                 @update:model-value="setEmailSignIn"
@@ -255,10 +286,13 @@ import {
   copyIcon,
   deleteIcon,
   devicesIcon,
+  downloadIcon,
   moreIcon,
   passkeyIcon,
   signOutIcon,
 } from '../lib/icons.js'
+import { ROLES, roleLabel, staffRole } from '../lib/roles.js'
+import { useServerStore } from '../stores/server.js'
 import { useUsersStore } from '../stores/users.js'
 import AuditTrail from './AuditTrail.vue'
 import BanDialog from './BanDialog.vue'
@@ -274,6 +308,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useBetterAuthStore()
 const users = useUsersStore()
+const server = useServerStore()
 
 const shown = shallowRef(true)
 const id = computed(() => String(route.params.id))
@@ -285,8 +320,9 @@ const activityList = useTemplateRef('activityList')
 const busy = shallowRef(null)
 
 const isSelf = computed(() => auth.user?.id === id.value)
-const isAdmin = computed(() =>
-  (user.value?.role ?? '').split(',').some((role) => role.trim() === 'admin'),
+// Only admins change staff accounts; the server refuses the rest, so the panel doesn't offer.
+const locked = computed(
+  () => !isSelf.value && Boolean(staffRole(user.value?.role)) && !server.can('setRole'),
 )
 
 async function load() {
@@ -371,16 +407,22 @@ function unban() {
   void act('unban', () => users.unban(id.value), { done: `Unbanned ${user.value?.email}` })
 }
 
-function toggleAdmin() {
-  const role = isAdmin.value ? 'user' : 'admin'
-  const previous = isAdmin.value ? 'admin' : 'user'
+/** @param {string} role */
+function setRole(role) {
+  const previous = user.value?.role ?? 'user'
+  if (role === (staffRole(previous) ?? 'user')) return
+  const label = roleLabel(role)
   void act('role', () => users.setRole(id.value, role), {
     done:
-      role === 'admin'
-        ? `${user.value?.email} is now an admin`
-        : `${user.value?.email} is no longer an admin`,
+      role === 'user'
+        ? `${user.value?.email} is no longer staff`
+        : `${user.value?.email} now has the ${label} role`,
     undo: () => users.setRole(id.value, previous),
   })
+}
+
+function exportData() {
+  void act('export', () => users.exportData(id.value), { done: 'Downloaded their data' })
 }
 
 /** @param {boolean} enabled */

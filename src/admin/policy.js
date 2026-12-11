@@ -1,5 +1,5 @@
 /**
- * Rules for admin sessions, enforced on the server for both Better Auth's `/admin/*`
+ * Rules for staff sessions (see roles.js), enforced on the server for both Better Auth's `/admin/*`
  * endpoints (see `hooks.before` in src/auth.js) and this app's `/api/admin/*` routes.
  *
  * - **Passkey required.** Admin requests only work from a session that signed in with a
@@ -11,7 +11,8 @@
  *   and the panel asks for the passkey again, then retries.
  */
 import { createMiddleware } from 'hono/factory'
-import { hasRole, problems, requireRole } from '@codingfriend1/hono-kit'
+import { problems, requireAuth } from '@codingfriend1/hono-kit'
+import { STAFF_ROLES, can, isStaff } from './roles.js'
 
 /** How long after signing in an admin may make changes without signing in again. */
 export const SUDO_MINUTES = 15
@@ -59,8 +60,8 @@ export function adminSessionProblem(session, { sudo = false, now = Date.now() } 
 }
 
 /**
- * Whether this session may add or remove passkeys. An admin's passkeys guard admin access,
- * so once an admin has one, changing them needs a recent passkey sign-in. Their first
+ * Whether this session may add or remove passkeys. Staff passkeys guard admin access,
+ * so once staff have one, changing them needs a recent passkey sign-in. Their first
  * passkey can be added from an email-code sign-in.
  *
  * @param {Record<string, any>} user
@@ -69,22 +70,46 @@ export function adminSessionProblem(session, { sudo = false, now = Date.now() } 
  * @returns {PolicyProblem | null}
  */
 export function passkeyChangeProblem(user, session, passkeys) {
-  if (!hasRole(user, 'admin') || passkeys === 0) return null
+  if (!isStaff(user) || passkeys === 0) return null
   return adminSessionProblem(session, { sudo: true })
 }
 
 /**
- * Middleware for this app's admin routes: an admin, signed in with a passkey.
- * Use it as a route's middleware, like `requireRole('admin')`.
+ * Why this staff member may not change this account, or null when they may. Only admins
+ * act on other staff, so support can't ban an admin or turn their email sign-in back on.
+ *
+ * @param {{ role?: string | null }} actor
+ * @param {{ role?: string | null } | null | undefined} target
+ * @returns {PolicyProblem | null}
  */
-export const requireAdmin = () => [
-  requireRole('admin'),
+export function staffTargetProblem(actor, target) {
+  if (!target || !isStaff(target) || can(actor, { user: ['set-role'] })) return null
+  return { code: 'staff-target', message: 'Only admins can change staff accounts' }
+}
+
+/**
+ * Middleware for this app's admin routes: staff signed in with a passkey, whose role allows
+ * `permissions`. With `sudo`, the sign-in must also be recent.
+ *
+ * @example middleware: requireStaff({ user: ['list'] })
+ *
+ * @param {import('./roles.js').Permissions} permissions
+ * @param {{ sudo?: boolean }} [options]
+ */
+export const requireStaff = (permissions, { sudo = false } = {}) => [
+  requireAuth(...STAFF_ROLES),
   createMiddleware(async (c, next) => {
-    const problem = adminSessionProblem(/** @type {any} */ (c.var.session))
+    const problem = adminSessionProblem(/** @type {any} */ (c.var.session), { sudo })
     if (problem) {
       throw problems.create('FORBIDDEN', {
         detail: problem.message,
         extensions: { code: problem.code },
+      })
+    }
+    if (!can(/** @type {any} */ (c.var.user), permissions)) {
+      throw problems.create('FORBIDDEN', {
+        detail: 'Your role does not allow this',
+        extensions: { code: 'role-not-allowed' },
       })
     }
     await next()

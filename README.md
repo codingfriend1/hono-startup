@@ -74,9 +74,14 @@ src/
     note.table.js       Drizzle table
     notes.routes.js     Routes
     notes.test.js       Tests
-  audit/                Audit log of sign-ins, admin actions, and changes
-  admin/                Admin API (/api/admin), admin sign-in policy, and the /admin page
-  retention/            Daily cleanup of expired data
+  audit/                Audit log of sign-ins, admin actions, and changes, and its R2 archive
+  admin/                Admin API (/api/admin), staff roles, sign-in policy, access review
+  account/              People's own account routes, such as data export
+  security/             Security emails to people, and alerts to the security contact
+  health/               The admin health page
+  jobs/                 The daily cron job
+  retention/            Deleting expired data
+  mail.js               Sends email; wording is in emails.js
 test/setup.js           Test app on an in-memory database
 client/                 Admin panel (Quasar, Vue, Pinia), an npm workspace
 e2e/                    Playwright test of the admin panel against wrangler dev
@@ -105,9 +110,27 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 After that, admins manage people in the admin panel at `/admin`, or through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
-### What admins can do
+### Staff roles
 
-Admins can list, view, update, ban, and delete users, set roles, and revoke sessions through `/api/auth/admin/*`. They can't impersonate users or set passwords: an admin acting as a user would look like that user in the audit log, and this app has no passwords. To help someone, view their account with `GET /api/auth/admin/get-user?id=...` and change it with `POST /api/auth/admin/update-user`. The permissions are in `roles` in `src/auth.js`.
+Give each person the smallest role their work needs. All three open the admin panel, with a passkey.
+
+| Role      | Can                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `viewer`  | Look people up, read the audit log, access review, and health page. Changes nothing                     |
+| `support` | Also ban and unban, sign people out, turn email sign-in on or off (recovery), and export someone's data |
+| `admin`   | Everything: also change roles, delete accounts, change email addresses, and record access reviews       |
+
+Only admins can change another staff member's account. No role can impersonate users or set passwords: an admin acting as a user would look like that user in the audit log, and this app has no passwords. Better Auth's admin plugin checks the roles on `/api/auth/admin/*`, and `requireStaff()` checks them on this app's `/api/admin/*` routes. The permissions are in `src/admin/roles.js`. Change someone's role in the panel, or with `POST /api/auth/admin/set-role`.
+
+### Security emails and alerts
+
+People get an email when their account signs in from a browser and system it hasn't used in 90 days, when a passkey is added or removed, when their email address changes (sent to the old address), when email sign-in is turned on or off, and when they get or lose a staff role.
+
+The addresses in `SECURITY_EMAIL` get an alert when there are 20 failed sign-ins within 15 minutes, someone gets a staff role, one person deletes 5 accounts within an hour, an account recovery email goes out, staff turn email sign-in back on for someone, or a staff access review is overdue. Each alert is also recorded in the audit log as `alert <kind>`, so it's on record even without `SECURITY_EMAIL`, and repeats are held back. Wording is in `src/emails.js`; the rules are in `src/security`.
+
+### Data export
+
+People download everything the app stores about them with `GET /api/account/export`: their account, passkeys (without key material), sessions (without tokens), notes, and the audit log entries about them. Support and admins download anyone's with `GET /api/admin/users/{id}/export`, or **Download their data** in the panel. Add new tables that hold someone's data to `src/account/export.js`.
 
 ### Turning off email sign-in for an account
 
@@ -128,9 +151,11 @@ Every sign-in (and failed sign-in), sign-out, email change, account deletion, an
 
 Admins read the log in the admin panel, or at `GET /api/admin/audit-log`, newest first, filtered by `actorId`, `targetId`, `userId` (everything involving one person, including failed sign-ins on their email), `outcome`, `action` and `exclude` (action prefixes), `q` (email, IP address, or request ID), and `from`/`to`. Each entry is also written to Workers Logs as an `audit` line, at `warn` for failures, denials, and admin actions, so you can set alerts on them. Workers Logs keep 7 days, so for longer retention send them to storage with [Logpush](https://developers.cloudflare.com/workers/observability/logs/logpush/). The code is in `src/audit`.
 
+Copy the audit log to an R2 bucket with a bucket lock, so nobody can change or delete history; see [docs/operations.md](docs/operations.md#tamper-proof-audit-archive).
+
 ## Data retention
 
-A cron trigger in `wrangler.jsonc` runs `src/retention/purge.js` daily. It deletes expired sessions, expired sign-in codes and links, rate-limit counters unused for a day, and audit log rows older than `AUDIT_LOG_DAYS` (365 by default). D1 Time Travel keeps 30 days of history, so deleted data is fully gone 30 days later. To try it locally, run `npm run dev -- --test-scheduled` and open http://localhost:8787/__scheduled.
+A cron trigger in `wrangler.jsonc` runs `src/jobs/daily.js` daily. It archives the audit log to R2, sends access review reminders, and deletes expired sessions, expired sign-in codes and links, rate-limit counters unused for a day, and audit log rows older than `AUDIT_LOG_DAYS` (365 by default). D1 Time Travel keeps 30 days of history, so deleted data is fully gone 30 days later. To try it locally, run `npm run dev -- --test-scheduled` and open http://localhost:8787/__scheduled.
 
 ### Changing email
 
@@ -145,8 +170,10 @@ Signed-in users change their email with a code sent to the new address: `POST /a
 `client/` is the admin panel: Quasar, Vue, and Pinia in plain JavaScript, with sign-in from [better-auth-quasar](https://github.com/codingfriend1/better-auth-quasar). The Worker serves it at `/admin` from static assets, so it shares the API's origin and cookies, and its page gets a strict Content Security Policy.
 
 - **Overview:** accounts, sign-ins, failed sign-ins, and recent admin changes.
-- **Users:** search and filter by role, status, and email sign-in. Each person's panel shows their sign-in history, failed attempts on their email, passkeys, devices, and full activity, with ban, unban, role, email-code, sign-out, and delete actions.
+- **Users:** search and filter by role, status, and email sign-in, and save views you use often. Select several people to ban, unban, sign out, or delete them at once. Each person's panel shows their sign-in history, failed attempts on their email, passkeys, devices, and full activity, with ban, unban, role, email-code, sign-out, data download, and delete actions. Actions a role can't take are hidden.
 - **Audit log:** filter by outcome, kind, date, email, IP, or request ID, and download CSV.
+- **Access review:** everyone with staff access, when they last signed in, and who looks unused. Admins record each review.
+- **Health:** the deployed version, migrations, the last daily job, and security settings that are missing.
 - **Ctrl K** finds a user from anywhere.
 
 Admin access is stricter than a normal sign-in, and the server enforces it:
@@ -225,6 +252,9 @@ The `callbackURL` must be on one of the `ALLOWED_ORIGINS`.
 | `LOG_LEVEL`            | `wrangler.jsonc` | `debug`, `info`, `warn`, `error`, or `silent`                      |
 | `BETTER_AUTH_SECRET`   | secret           | At least 32 random characters                                      |
 | `AUDIT_LOG_DAYS`       | `wrangler.jsonc` | Days to keep audit log rows. Defaults to 365                       |
+| `SUPPORT_EMAIL`        | `wrangler.jsonc` | Where replies to recovery and security emails go                   |
+| `SECURITY_EMAIL`       | `wrangler.jsonc` | Comma-separated emails that get security alerts                    |
+| `AUDIT_ARCHIVE`        | R2 binding       | Optional bucket for the daily audit log archive                    |
 | `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the forms that send sign-in email |
 
 Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, use `app.use(config({ STRIPE_KEY: z.string() }))`. After changing `wrangler.jsonc`, run `npm run types`.
@@ -238,6 +268,7 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 3. Onboard your sending domain in **Email Service** in the Cloudflare dashboard.
 4. Apply migrations: `npm run db:migrate:remote` (D1) or `DATABASE_URL=... npm run db:migrate` (Neon).
 5. `npm run deploy`. This deploys `env.production` as the Worker `hono-startup-production`.
+6. Set `SECURITY_EMAIL` and `SUPPORT_EMAIL`, and set up the audit archive. The admin panel's Health page lists anything still missing. Backups, restores, and the other routines are in [docs/operations.md](docs/operations.md).
 
 ### Keeping your settings private
 

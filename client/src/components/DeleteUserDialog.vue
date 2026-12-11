@@ -1,8 +1,15 @@
 <template>
   <q-dialog ref="dialogRef" @hide="onDialogHide">
     <q-card class="dialog surface q-pa-lg">
-      <h2 class="page-title" style="font-size: 1.25rem">Delete this account?</h2>
-      <p class="muted q-mt-sm">
+      <h2 class="page-title" style="font-size: 1.25rem">
+        {{ count > 1 ? `Delete ${count} accounts?` : 'Delete this account?' }}
+      </h2>
+      <p v-if="count > 1" class="muted q-mt-sm">
+        <strong class="text-body">{{ count }} accounts</strong> and everything in them are deleted
+        for good: their data, sessions, and passkeys. The audit log keeps its record. This can't be
+        undone.
+      </p>
+      <p v-else class="muted q-mt-sm">
         <strong class="text-body">{{ email }}</strong> and everything in it are deleted for good:
         their data, sessions, and passkeys. The audit log keeps its record. This can't be undone.
       </p>
@@ -11,7 +18,7 @@
           v-model="typed"
           outlined
           autofocus
-          :label="`Type ${email} to confirm`"
+          :label="`Type ${confirmation} to confirm`"
           autocomplete="off"
           spellcheck="false"
         />
@@ -21,7 +28,7 @@
             unelevated
             color="negative"
             type="submit"
-            label="Delete account"
+            :label="count > 1 ? `Delete ${count} accounts` : 'Delete account'"
             :disable="!matches"
           />
         </div>
@@ -34,12 +41,21 @@
 import { computed, shallowRef } from 'vue'
 import { useDialogPluginComponent } from 'quasar'
 
-const props = defineProps({ email: { type: String, required: true } })
+const props = defineProps({
+  email: { type: String, default: '' },
+  // More than one: a bulk delete, confirmed by typing "delete N accounts".
+  count: { type: Number, default: 1 },
+})
 defineEmits([...useDialogPluginComponent.emits])
 
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent()
 const typed = shallowRef('')
-const matches = computed(() => typed.value.trim().toLowerCase() === props.email.toLowerCase())
+const confirmation = computed(() =>
+  props.count > 1 ? `delete ${props.count} accounts` : props.email,
+)
+const matches = computed(
+  () => typed.value.trim().toLowerCase() === confirmation.value.toLowerCase(),
+)
 </script>
 
 <style scoped>

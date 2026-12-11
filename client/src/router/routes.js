@@ -1,5 +1,7 @@
-/** Pages of the panel. `roles: ['admin']` sends everyone else to sign in or to /no-access. */
-const admin = { roles: ['admin'] }
+import { STAFF_ROLES } from '../lib/roles.js'
+
+/** Pages of the panel, for every staff role. Everyone else goes to sign in or to /no-access. */
+const admin = { roles: [...STAFF_ROLES] }
 
 /** @type {import('vue-router').RouteRecordRaw[]} */
 const routes = [
@@ -33,6 +35,18 @@ const routes = [
         name: 'audit',
         component: () => import('../pages/AuditPage.vue'),
         meta: { ...admin, title: 'Audit log' },
+      },
+      {
+        path: 'access-review',
+        name: 'access-review',
+        component: () => import('../pages/AccessReviewPage.vue'),
+        meta: { ...admin, title: 'Access review' },
+      },
+      {
+        path: 'health',
+        name: 'health',
+        component: () => import('../pages/HealthPage.vue'),
+        meta: { ...admin, title: 'Health' },
       },
       {
         path: 'account',

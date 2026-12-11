@@ -78,6 +78,35 @@ test('an admin signs in with a passkey, bans and unbans someone, and audits it',
   await page.getByRole('link', { name: 'Audit log', exact: true }).click()
   await page.getByLabel('Search the audit log').fill('bob@example.com')
   await expect(page.getByText('Banned a user').first()).toBeVisible()
+
+  // Give Ada the support role from the role menu.
+  await page.getByRole('link', { name: 'Users', exact: true }).click()
+  await page.getByLabel('Search users').fill('ada')
+  await page.getByRole('link', { name: 'ada@example.com' }).click()
+  const ada = page.getByRole('region', { name: 'User ada@example.com' })
+  await ada.getByRole('button', { name: 'Role: User' }).click()
+  await page.getByRole('button', { name: /^Support/ }).click()
+  await expect(page.getByText('ada@example.com now has the Support role')).toBeVisible()
+  await ada.getByRole('button', { name: 'Close' }).click()
+
+  // Sign several people out at once.
+  await page.getByLabel('Search users').fill('')
+  await page.getByRole('checkbox').first().click() // select all on the page
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click()
+  await expect(page.getByText(/^Signed out \d people$/)).toBeVisible()
+
+  // The access review lists staff and records a review.
+  await page.getByRole('link', { name: 'Access review' }).click()
+  await expect(page.getByRole('cell', { name: /ada@example.com/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Mark review done' }).click()
+  await page.getByLabel('Notes (optional)').fill('Ada joined support')
+  await page.getByRole('button', { name: 'Mark done' }).click()
+  await expect(page.getByText('Notes: Ada joined support')).toBeVisible()
+
+  // The health page shows the checks.
+  await page.getByRole('link', { name: 'Health' }).click()
+  await expect(page.getByText('Security alerts')).toBeVisible()
+  await expect(page.getByText('Database migrations')).toBeVisible()
 })
 
 test("someone who isn't an admin can't get in", async ({ page, request }) => {
@@ -90,5 +119,5 @@ test("someone who isn't an admin can't get in", async ({ page, request }) => {
   // A full code submits itself.
   await page.getByRole('textbox', { name: 'Passcode' }).fill(carolCode)
   await page.getByRole('button', { name: 'Skip for now' }).click()
-  await expect(page.getByRole('heading', { name: "This account isn't an admin" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "This account isn't staff" })).toBeVisible()
 })

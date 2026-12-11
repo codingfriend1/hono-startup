@@ -163,6 +163,16 @@ describe('GET /api/admin/info', () => {
       appName: 'Test App',
       environment: 'test',
       sudoMinutes: 15,
+      role: 'admin',
+      can: {
+        ban: true,
+        update: true,
+        revokeSessions: true,
+        delete: true,
+        setRole: true,
+        exportData: true,
+        reviewAccess: true,
+      },
     })
   })
 })
@@ -179,6 +189,7 @@ describe('GET /api/admin/stats', () => {
     expect(stats.users).toEqual({
       total: 3,
       admins: 1,
+      staff: 1,
       banned: 1,
       newThisWeek: 3,
       emailSignInOff: 0,

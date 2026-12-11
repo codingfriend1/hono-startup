@@ -91,4 +91,20 @@ describe('audit log', () => {
       { outcome: 'denied', status: 403 },
     ])
   })
+
+  it('records a magic link sign-in as a success, and a used link as a failure', async () => {
+    const { request, emails, db } = await setup()
+    await request('/api/auth/sign-in/magic-link', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ email: 'link@example.com', callbackURL: 'http://localhost/home' }),
+    })
+    const link = new URL(emails.at(-1)?.text.match(/https?:\/\/\S+/)?.[0] ?? '')
+    await request(link.pathname + link.search)
+    await request(link.pathname + link.search)
+    expect(find(await entries(db), 'auth /magic-link/verify')).toMatchObject([
+      { outcome: 'success', status: 302 },
+      { outcome: 'failure', status: 302 },
+    ])
+  })
 })
