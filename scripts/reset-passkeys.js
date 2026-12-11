@@ -6,6 +6,7 @@
  *
  *   npm run reset-passkeys -- you@example.com             local D1 database
  *   npm run reset-passkeys -- you@example.com --remote    production D1 database
+ *   npm run reset-passkeys -- you@example.com --config wrangler.private.jsonc    another config
  *   DATABASE_URL="postgres://..." npm run reset-passkeys -- you@example.com    Neon
  *
  * Like make-admin, this goes straight to the database, so it skips the audit log.
@@ -16,11 +17,16 @@ import { parseArgs } from 'node:util'
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { remote: { type: 'boolean', default: false } },
+  options: {
+    remote: { type: 'boolean', default: false },
+    config: { type: 'string', default: 'wrangler.jsonc' },
+  },
 })
 const email = positionals[0]?.trim().toLowerCase()
 if (!email || !/^[^\s@'"]+@[^\s@'"]+$/.test(email)) {
-  console.error('Usage: npm run reset-passkeys -- you@example.com [--remote]')
+  console.error(
+    'Usage: npm run reset-passkeys -- you@example.com [--remote] [--config wrangler.private.jsonc]',
+  )
   process.exit(1)
 }
 
@@ -32,7 +38,7 @@ const statements = [
   `update "user" set email_sign_in_enabled = 1 where lower(email) = '${email}' returning id`,
 ]
 
-const usesD1 = readFileSync('wrangler.jsonc', 'utf8').includes('"d1_databases"')
+const usesD1 = readFileSync(values.config ?? 'wrangler.jsonc', 'utf8').includes('"d1_databases"')
 const found = usesD1 ? inD1() : await inPostgres()
 if (!found) {
   console.error(`No user with the email ${email}.`)
@@ -50,6 +56,8 @@ function inD1() {
       'd1',
       'execute',
       'DB',
+      '--config',
+      values.config ?? 'wrangler.jsonc',
       ...(values.remote ? ['--remote', '--env', 'production'] : ['--local']),
       '--json',
       '--command',

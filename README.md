@@ -112,7 +112,7 @@ After that, admins manage people in the admin panel at `/admin`, or through Bett
 
 ### Lost passkeys
 
-Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (it skips the audit log, like `make-admin`). Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
+Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (add `--config wrangler.private.jsonc` for another Wrangler config, as with `make-admin`) (it skips the audit log, like `make-admin`). Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
 
 ### Staff roles
 
