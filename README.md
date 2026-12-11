@@ -110,6 +110,10 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 
 After that, admins manage people in the admin panel at `/admin`, or through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
+### Lost passkeys
+
+Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (it skips the audit log, like `make-admin`). Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
+
 ### Staff roles
 
 Give each person the smallest role their work needs. All three open the admin panel, with a passkey.
@@ -291,6 +295,7 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 | `npm run db:generate`                   | Create a migration from table changes        |
 | `npm run make-admin -- email`           | Give an existing user the admin role         |
 | `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user        |
+| `npm run reset-passkeys -- email`       | Remove a locked-out admin's passkeys         |
 | `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc` |
 | `npm run deploy`                        | Build the admin panel and deploy production  |
 | `npm run deploy:private`                | Same, using `wrangler.private.jsonc`         |

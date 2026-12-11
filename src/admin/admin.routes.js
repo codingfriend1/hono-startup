@@ -26,6 +26,9 @@ import { SUDO_MINUTES, requireStaff } from './policy.js'
 import { STAFF_ROLES, can, withRole } from './roles.js'
 import { exportUserData } from '../account/export.js'
 import { DataExport } from '../account/account.routes.js'
+import { mailer } from '../mail.js'
+import * as emails from '../emails.js'
+import { fromRequest, raiseAlert } from '../security/alerts.js'
 
 const SIGN_IN_ACTIONS = [
   'auth /sign-in/email-otp',
@@ -214,6 +217,27 @@ const exportUser = createRoute({
   },
 })
 
+const resetPasskeys = createRoute({
+  method: 'post',
+  path: '/users/{id}/reset-passkeys',
+  tags: ['Admin'],
+  summary: "Remove all of one person's passkeys",
+  description:
+    'For someone who lost their passkey. Removes their passkeys, signs them out everywhere, and turns email sign-in on, so they can sign in with an email code and add a new passkey. Admins only, with a recent passkey sign-in. Emails the person, alerts SECURITY_EMAIL, and is recorded in the audit log. For the last admin, use `npm run reset-passkeys`.',
+  middleware: requireStaff({ user: ['set-role'] }, { sudo: true }),
+  request: { params: z.object({ id: z.string() }) },
+  responses: {
+    200: {
+      description: 'Their passkeys were removed',
+      content: {
+        'application/json': {
+          schema: z.object({ removed: z.number().openapi({ description: 'Passkeys removed' }) }),
+        },
+      },
+    },
+  },
+})
+
 const stats = createRoute({
   method: 'get',
   path: '/stats',
@@ -375,6 +399,39 @@ export const adminRoutes = createRouter()
     if (!data) throw problems.create('NOT_FOUND', { detail: 'No such user' })
     c.header('content-disposition', `attachment; filename="user-${id}.json"`)
     return c.json(/** @type {z.infer<typeof DataExport>} */ (data), 200)
+  })
+  .openapi(resetPasskeys, async (c) => {
+    const { id } = c.req.valid('param')
+    const actor = /** @type {{ id: string, email: string }} */ (c.var.user)
+    if (id === actor.id) {
+      throw problems.create('BAD_REQUEST', {
+        detail: 'You can only reset passkeys for someone else. Remove your own in Your account.',
+      })
+    }
+    const db = c.var.db
+    const [target] = await db.select().from(user).where(eq(user.id, id)).limit(1)
+    if (!target) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
+    const removed = await db
+      .delete(passkey)
+      .where(eq(passkey.userId, id))
+      .returning({ id: passkey.id })
+    await db.delete(session).where(eq(session.userId, id))
+    await db.update(user).set({ emailSignInEnabled: true }).where(eq(user.id, id))
+
+    const { send, appName } = mailer(/** @type {Record<string, any>} */ (c.env))
+    await send(target.email, emails.passkeysReset({ appName }))
+    await raiseAlert(fromRequest(c), {
+      kind: 'passkeys-reset',
+      actorId: actor.id,
+      targetId: id,
+      title: `${actor.email} reset ${target.email}'s passkeys`,
+      lines: [
+        `${actor.email} removed ${removed.length} passkey(s) from ${target.email} and signed them out everywhere.`,
+        `${target.email} can now sign in with an email code and add a new passkey.`,
+        'If this was not expected, ban the account and check the audit log.',
+      ],
+    })
+    return c.json({ removed: removed.length }, 200)
   })
   .openapi(stats, async (c) => {
     const db = c.var.db

@@ -178,6 +178,18 @@ export const useUsersStore = defineStore('users', () => {
       )
       downloadJson(data, `user-${id}.json`)
     },
+    /**
+     * For someone who lost their passkey: removes their passkeys, signs them out, and turns
+     * email codes on, so they can sign in with a code and add a new one.
+     *
+     * @param {string} id
+     */
+    async resetPasskeys(id) {
+      await withSudo(() =>
+        request(() => api.api.admin.users[':id']['reset-passkeys'].$post({ param: { id } })),
+      )
+      return load(id)
+    },
     bulk,
     /** @param {string} id */
     async remove(id) {

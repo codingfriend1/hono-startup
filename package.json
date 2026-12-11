@@ -20,6 +20,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote --env production",
     "db:migrate:remote:private": "wrangler d1 migrations apply DB --remote --env production -c wrangler.private.jsonc",
     "make-admin": "node scripts/make-admin.js",
+    "reset-passkeys": "node scripts/reset-passkeys.js",
     "enable-email-sign-in": "node scripts/enable-email-sign-in.js",
     "test": "vitest run && npm test -w client",
     "test:watch": "vitest",

@@ -68,6 +68,12 @@ export const passkeyRemoved = ({ appName }) => ({
   text: `A passkey was just removed from your ${appName} account, so it can no longer sign in.\n\n${notYou} If it wasn't, sign in, check your passkeys in your account settings, and sign out of your other devices.`,
 })
 
+/** @param {{ appName: string }} values */
+export const passkeysReset = ({ appName }) => ({
+  subject: `Your ${appName} passkeys were reset`,
+  text: `An admin removed all passkeys from your ${appName} account and signed you out, usually because a passkey was lost.\n\nTo get back in, sign in with an email code, then add a new passkey when asked.\n\nIf you didn't ask for this, contact your ${appName} admin right away.`,
+})
+
 /**
  * Sent when someone signs in from a browser and system the account hasn't used lately.
  *
