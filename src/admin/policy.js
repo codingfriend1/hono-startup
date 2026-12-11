@@ -13,6 +13,7 @@
 import { createMiddleware } from 'hono/factory'
 import { problems, requireAuth } from '@codingfriend1/hono-kit'
 import { STAFF_ROLES, can, isStaff } from './roles.js'
+import { MINUTE } from '../time.js'
 
 /** How long after signing in an admin may make changes without signing in again. */
 export const SUDO_MINUTES = 15
@@ -53,7 +54,7 @@ export function adminSessionProblem(session, { sudo = false, now = Date.now() } 
     return { code: 'admin-passkey-required', message: 'Admin access needs a passkey sign-in' }
   }
   const age = now - new Date(session.createdAt).getTime()
-  if (sudo && age > SUDO_MINUTES * 60_000) {
+  if (sudo && age > SUDO_MINUTES * MINUTE) {
     return { code: 'session-not-fresh', message: 'Confirm with your passkey to continue' }
   }
   return null

@@ -18,7 +18,8 @@
 import { and, count, eq, gte, inArray, like, sql } from 'drizzle-orm'
 import { serializeError } from '@codingfriend1/hono-kit'
 import { auditLog } from '../audit/audit-log.table.js'
-import { recordAudit } from '../audit/audit.js'
+import { SIGN_IN_ACTIONS, recordAudit } from '../audit/audit.js'
+import { MINUTE, ago } from '../time.js'
 import * as emails from '../emails.js'
 import { mailer } from '../mail.js'
 
@@ -26,13 +27,6 @@ export const FAILED_SIGN_INS = 20
 export const SPIKE_MINUTES = 15
 export const BULK_DELETES = 5
 export const ALERT_QUIET_MINUTES = 60
-
-/** Audit actions that are sign-in attempts. */
-export const SIGN_IN_ACTIONS = [
-  'auth /sign-in/email-otp',
-  'auth /passkey/verify-authentication',
-  'auth /magic-link/verify',
-]
 
 /** @typedef {ReturnType<typeof import('@codingfriend1/hono-kit').createLogger>} Logger */
 
@@ -55,9 +49,6 @@ export const SIGN_IN_ACTIONS = [
  * @property {{ method: string, path: string, ip?: string | null, userAgent?: string | null, requestId?: string | null }} source
  */
 
-/** @param {number} minutes */
-const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000)
-
 /**
  * Whether an alert with this kind and key went out within the quiet period.
  *
@@ -73,7 +64,7 @@ async function sentRecently(db, kind, key, quietMinutes = ALERT_QUIET_MINUTES) {
     .where(
       and(
         eq(auditLog.action, `alert ${kind}`),
-        gte(auditLog.createdAt, minutesAgo(quietMinutes)),
+        gte(auditLog.createdAt, ago(quietMinutes * MINUTE)),
         sql`cast(${auditLog.details} as text) like ${`%"key":${JSON.stringify(key)}%`}`,
       ),
     )
@@ -161,7 +152,7 @@ export async function checkFailedSignIns(from) {
       and(
         inArray(auditLog.action, SIGN_IN_ACTIONS),
         inArray(auditLog.outcome, ['failure', 'denied']),
-        gte(auditLog.createdAt, minutesAgo(SPIKE_MINUTES)),
+        gte(auditLog.createdAt, ago(SPIKE_MINUTES * MINUTE)),
       ),
     )
   if (n < FAILED_SIGN_INS) return
@@ -193,7 +184,7 @@ export async function checkBulkDeletes(from, { actorId, actorEmail }) {
         like(auditLog.action, 'auth /admin/remove-user'),
         eq(auditLog.outcome, 'success'),
         eq(auditLog.actorId, actorId),
-        gte(auditLog.createdAt, minutesAgo(60)),
+        gte(auditLog.createdAt, ago(60 * MINUTE)),
       ),
     )
   if (n < BULK_DELETES) return

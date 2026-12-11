@@ -1,8 +1,8 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { and, eq, getColumns, gte, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, eq, getColumns, gte, isNull, lt, not, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { createRouter, pageOf, pageQuery, paginate } from '@codingfriend1/hono-kit'
-import { user } from '../db.js'
+import { contains, startsWith, user } from '../db.js'
 import { requireStaff } from '../admin/policy.js'
 import { auditLog } from './audit-log.table.js'
 
@@ -21,15 +21,8 @@ async function involving(db, userId) {
   const [person] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId))
   const byId = or(eq(auditLog.actorId, userId), eq(auditLog.targetId, userId))
   if (!person) return byId
-  const emailField = `%"email":${JSON.stringify(person.email)}%`
-  return or(
-    byId,
-    and(isNull(auditLog.actorId), sql`cast(${auditLog.details} as text) like ${emailField}`),
-  )
+  return or(byId, and(isNull(auditLog.actorId), eq(auditLog.email, person.email.toLowerCase())))
 }
-
-/** `%text%` for LIKE, with LIKE's own wildcards escaped. @param {string} text */
-const contains = (text) => `%${text.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`
 
 const AuditEntry = z
   .object({
@@ -45,6 +38,10 @@ const AuditEntry = z
       .nullable()
       .openapi({ description: "Null when there's no actor or the account is gone" }),
     targetEmail: z.string().nullable(),
+    email: z
+      .string()
+      .nullable()
+      .openapi({ description: 'The email the request was for, such as a sign-in attempt' }),
     method: z.string(),
     path: z.string(),
     ip: z.string().nullable(),
@@ -108,8 +105,6 @@ export const auditRoutes = createRouter().openapi(
       .from(auditLog)
       .leftJoin(actor, eq(actor.id, auditLog.actorId))
       .leftJoin(target, eq(target.id, auditLog.targetId))
-    /** @param {any} column @param {string} text */
-    const has = (column, text) => sql`lower(${column}) like ${contains(text)} escape '\\'`
     const page = await paginate(/** @type {any} */ (query), {
       column: auditLog.id,
       limit,
@@ -119,18 +114,14 @@ export const auditRoutes = createRouter().openapi(
         targetId ? eq(auditLog.targetId, targetId) : undefined,
         userId ? await involving(c.var.db, userId) : undefined,
         outcome ? eq(auditLog.outcome, outcome) : undefined,
-        action
-          ? sql`${auditLog.action} like ${`${action.replace(/[\\%_]/g, '\\$&')}%`} escape '\\'`
-          : undefined,
-        exclude
-          ? sql`${auditLog.action} not like ${`${exclude.replace(/[\\%_]/g, '\\$&')}%`} escape '\\'`
-          : undefined,
+        action ? startsWith(auditLog.action, action) : undefined,
+        exclude ? not(startsWith(auditLog.action, exclude)) : undefined,
         q
           ? or(
-              has(actor.email, q),
-              has(target.email, q),
-              // Failed sign-ins have no actor; the email they tried is in the details.
-              has(sql`cast(${auditLog.details} as text)`, q),
+              contains(actor.email, q),
+              contains(target.email, q),
+              // Failed sign-ins have no actor; the email they tried is in its own column.
+              contains(auditLog.email, q),
               eq(auditLog.ip, q),
               eq(auditLog.requestId, q),
             )

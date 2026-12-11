@@ -25,6 +25,9 @@ export const auditLog = table(
     ip: text(),
     userAgent: text(),
     requestId: text(),
+    // The email a request was for, lowercased, such as a sign-in attempt's. Set from
+    // `details.email`, so attempts on an account can be found when nobody was signed in.
+    email: text(),
     // Safe, non-secret request fields, such as the email a sign-in was for.
     details: json(),
     createdAt: timestamp()
@@ -35,5 +38,6 @@ export const auditLog = table(
     index('audit_log_actor_id_idx').on(t.actorId, t.id),
     index('audit_log_target_id_idx').on(t.targetId, t.id),
     index('audit_log_created_at_idx').on(t.createdAt),
+    index('audit_log_email_idx').on(t.email, t.id),
   ],
 )

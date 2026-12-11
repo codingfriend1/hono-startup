@@ -58,7 +58,8 @@ export async function audit(c, event) {
  *   Where it came from. Jobs use method `CRON`.
  */
 export async function recordAudit(db, logger, { important, ...event }, source) {
-  const row = { ...event, ...source }
+  const email = event.details?.email
+  const row = { ...event, ...source, email: typeof email === 'string' ? email.toLowerCase() : null }
   const level = important || event.outcome !== 'success' || event.impersonatorId ? 'warn' : 'info'
   logger?.[level]('audit', row)
   try {
@@ -67,6 +68,13 @@ export async function recordAudit(db, logger, { important, ...event }, source) {
     logger?.error('audit write failed', { ...row, ...serializeError(error) })
   }
 }
+
+/** Audit actions that are sign-in attempts. */
+export const SIGN_IN_ACTIONS = [
+  'auth /sign-in/email-otp',
+  'auth /passkey/verify-authentication',
+  'auth /magic-link/verify',
+]
 
 /** Auth endpoints that only read state or fetch options. They run on nearly every request. */
 const QUIET_AUTH_PATHS = new Set([

@@ -9,13 +9,13 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
 import { STAFF_ROLES, withRole } from './roles.js'
-import { SIGN_IN_ACTIONS, raiseAlert } from '../security/alerts.js'
+import { SIGN_IN_ACTIONS } from '../audit/audit.js'
+import { raiseAlert } from '../security/alerts.js'
+import { DAY } from '../time.js'
 
 export const REVIEW_DAYS = 90
 export const STALE_DAYS = 90
 export const REVIEW_ACTION = 'access review'
-
-const DAY = 24 * 60 * 60_000
 
 /** @param {Date | number | null | undefined} date */
 const iso = (date) => (date == null ? null : new Date(date).toISOString())

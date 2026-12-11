@@ -6,4 +6,5 @@ export const MIGRATIONS = [
   '20261210173038_email_sign_in_enabled',
   '20261210191000_audit_log',
   '20261210194030_session_sign_in_method',
+  '20261211071447_audit_email',
 ]
