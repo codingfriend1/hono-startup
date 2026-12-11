@@ -127,7 +127,7 @@ test('an admin signs in with a passkey, bans and unbans someone, and audits it',
   expect(await after.json()).toBeNull()
 })
 
-test("someone who isn't an admin can't get in", async ({ page, request }) => {
+test("someone who isn't staff only gets their own account page", async ({ page, request }) => {
   await signUp(request, 'carol@example.com')
   await page.goto('/admin/sign-in')
   await page.getByLabel('Email').fill('carol@example.com')
@@ -137,5 +137,17 @@ test("someone who isn't an admin can't get in", async ({ page, request }) => {
   // A full code submits itself.
   await page.getByRole('textbox', { name: 'Passcode' }).fill(carolCode)
   await page.getByRole('button', { name: 'Skip for now' }).click()
-  await expect(page.getByRole('heading', { name: "This account isn't staff" })).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/me/)
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible()
+  await page.goto('/admin/users')
+  await expect(page).toHaveURL(/\/admin\/me/)
+
+  // They can still delete their own account.
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  const link = await linkFrom('carol@example.com', () =>
+    page.getByRole('button', { name: 'Yes, delete account' }).click(),
+  )
+  await expect(page.getByText('Check your email.')).toBeVisible()
+  await page.goto(link)
+  await expect(page).toHaveURL(/\/admin\/sign-in/)
 })
