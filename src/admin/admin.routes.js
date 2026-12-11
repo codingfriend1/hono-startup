@@ -310,25 +310,19 @@ export const adminRoutes = createRouter()
   })
   .openapi(getUser, async (c) => {
     const { id } = c.req.valid('param')
-    const [row] = await c.var.db
-      .select({ ...getColumns(user), passkeys: passkeyCount, lastActiveAt: lastActive })
-      .from(user)
-      .where(eq(user.id, id))
+    const row = await c.var.db.query.user.findFirst({
+      where: { id },
+      with: {
+        passkeys: { orderBy: { createdAt: 'desc' } },
+        sessions: { where: { expiresAt: { gt: new Date() } }, orderBy: { updatedAt: 'desc' } },
+      },
+    })
     if (!row) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
+    const { passkeys, sessions } = row
     const month = ago(30 * DAY)
     const signIn = inArray(auditLog.action, SIGN_IN_ACTIONS)
     const attempted = eq(auditLog.email, row.email.toLowerCase())
-    const [passkeys, sessions, [last], [recent], [failed]] = await Promise.all([
-      c.var.db
-        .select()
-        .from(passkey)
-        .where(eq(passkey.userId, id))
-        .orderBy(desc(passkey.createdAt)),
-      c.var.db
-        .select()
-        .from(session)
-        .where(and(eq(session.userId, id), gt(session.expiresAt, new Date())))
-        .orderBy(desc(session.updatedAt)),
+    const [[last], [recent], [failed]] = await Promise.all([
       c.var.db
         .select({ at: auditLog.createdAt })
         .from(auditLog)
@@ -355,7 +349,11 @@ export const adminRoutes = createRouter()
     ])
     return c.json(
       {
-        ...toSummary(row),
+        ...toSummary({
+          ...row,
+          passkeys: passkeys.length,
+          lastActiveAt: sessions[0]?.updatedAt.getTime() ?? null,
+        }),
         signIns: {
           lastAt: iso(last?.at),
           last30Days: recent.n,

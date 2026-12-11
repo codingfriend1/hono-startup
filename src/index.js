@@ -17,6 +17,7 @@ import {
 import { settings } from './settings.js'
 import { createAuth } from './auth.js'
 import { adapter } from './db.js'
+import { relations } from './relations.js'
 import { notes } from './notes/notes.routes.js'
 import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
@@ -35,7 +36,7 @@ app.use(logger())
 app.use(secureHeaders())
 app.use(cors())
 app.use(bodyLimit())
-app.use(database(adapter()))
+app.use(database(adapter({ relations }))) // c.var.db, with relational queries
 app.use(auth(createAuth)) // your Better Auth setup in auth.js
 app.use(auditTrail()) // records who did what; see src/audit
 app.use('/notes/*', rateLimit())

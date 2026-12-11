@@ -60,8 +60,15 @@ export const session = table(
   (t) => [index('session_user_id_idx').on(t.userId)],
 )
 
-/** The kit's adapter, with the user and session tables above. */
-export const adapter = () => ({ ...kitAdapter(), tables: { ...authTables, user, session } })
+/**
+ * The kit's adapter, with the user and session tables above.
+ *
+ * @param {Parameters<typeof kitAdapter>[0]} [options] Such as `{ relations }` from relations.js.
+ */
+export const adapter = (options) => ({
+  ...kitAdapter(options),
+  tables: { ...authTables, user, session },
+})
 
 /** `text` with LIKE's wildcards escaped, for use with `escape '\\'`. @param {string} text */
 const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&')
