@@ -14,7 +14,10 @@ mkdirSync(state, { recursive: true })
 if (!existsSync('client/dist/public/admin/index.html')) {
   execSync('npm run build:admin', { stdio: 'inherit' })
 }
-execSync(`npx wrangler d1 migrations apply DB --local --persist-to ${state}`, { stdio: 'ignore' })
+execSync(
+  `npx wrangler d1 migrations apply DB --config wrangler.jsonc --local --persist-to ${state}`,
+  { stdio: 'ignore' },
+)
 
 const vars = {
   // `test` turns off Better Auth's rate limits, which a quick test run would hit.
@@ -29,6 +32,8 @@ const server = spawn(
   [
     'wrangler',
     'dev',
+    '--config',
+    'wrangler.jsonc',
     '--port',
     String(PORT),
     '--persist-to',

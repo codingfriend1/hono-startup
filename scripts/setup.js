@@ -90,7 +90,7 @@ if (!existsSync('.dev.vars')) {
 
 rmSync('scripts/setup.js')
 if (readdirSync('scripts').length === 0) rmSync('scripts', { recursive: true })
-run('npx wrangler types --strict-vars=false')
+run('npx wrangler types --config wrangler.jsonc --strict-vars=false')
 run('npx prettier --write . --log-level warn')
 
 console.log(`
