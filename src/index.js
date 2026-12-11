@@ -14,8 +14,10 @@ import {
   onError,
   notFound,
 } from '@codingfriend1/hono-kit'
+import { settings } from './settings.js'
 import { createAuth } from './auth.js'
 import { adapter } from './db.js'
+import { relations } from './relations.js'
 import { notes } from './notes/notes.routes.js'
 import { auditTrail } from './audit/audit.js'
 import { auditRoutes } from './audit/audit.routes.js'
@@ -29,12 +31,12 @@ import { runDaily } from './jobs/daily.js'
 const app = createRouter()
 
 app.use(requestId())
-app.use(config()) // validates the env into c.var.config; add fields like { STRIPE_KEY: z.string() }
+app.use(config(settings)) // checks every setting in src/settings.js into c.var.config
 app.use(logger())
 app.use(secureHeaders())
 app.use(cors())
 app.use(bodyLimit())
-app.use(database(adapter()))
+app.use(database(adapter({ relations }))) // c.var.db, with relational queries
 app.use(auth(createAuth)) // your Better Auth setup in auth.js
 app.use(auditTrail()) // records who did what; see src/audit
 app.use('/notes/*', rateLimit())

@@ -39,7 +39,7 @@
     >
       <p class="muted small q-mt-sm q-mb-none">
         Ask another admin to open your account under Users and choose Reset passkeys. If you're the
-        only admin, run <code>npm run reset-passkeys -- {{ auth.user?.email }} --remote</code>
+        only admin, run <code>npm run user -- reset-passkeys {{ auth.user?.email }}</code>
         from the project. Then sign in with an email code and add a new passkey.
       </p>
     </q-expansion-item>

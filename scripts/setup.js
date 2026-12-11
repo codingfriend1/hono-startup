@@ -64,8 +64,6 @@ if (db === 'neon') {
         "out: './drizzle',\n  // Neon's direct (unpooled) connection string, for migrations.\n  dbCredentials: { url: process.env.DATABASE_URL ?? '' },",
       ),
   )
-  delete pkg.scripts['db:migrate:local']
-  delete pkg.scripts['db:migrate:remote']
   pkg.scripts['db:migrate'] = 'drizzle-kit migrate'
 }
 writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`)
@@ -100,7 +98,7 @@ Next steps:
 ${
   db === 'd1'
     ? `  1. npx wrangler d1 create ${name}   (paste the id into env.production in wrangler.jsonc)
-  2. npm run db:migrate:local
+  2. npm run db:migrate   (pick local)
   3. npm run dev`
     : `  1. Create a Neon project and copy its connection string
   2. npx wrangler hyperdrive create ${name} --connection-string="postgres://..."   (paste the id into env.production in wrangler.jsonc)

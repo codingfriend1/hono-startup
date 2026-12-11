@@ -84,6 +84,11 @@
         // "SECURITY_EMAIL": "security@example.com",
         "AUDIT_LOG_DAYS": "365",
       },
+      // Secrets production needs: `wrangler deploy` refuses to deploy until each is set with
+      // `wrangler secret put NAME --env production`, and `npm run env` offers to set them.
+      // Not listed at the top level on purpose: there, `wrangler dev` would load only the
+      // listed names from .dev.vars, and .dev.vars also overrides vars locally.
+      "secrets": { "required": ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY"] },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
       // The tamper-proof audit archive (src/audit/archive.js). Create the bucket and lock it
       // first (see docs/operations.md), then uncomment.

@@ -1,16 +1,8 @@
 /**
  * Sends this app's emails through Cloudflare Email Service. Wording lives in emails.js.
  */
-import { defineConfig, list, sendEmail } from '@codingfriend1/hono-kit'
-import { z } from 'zod'
-
-const settings = defineConfig({
-  APP_NAME: z.string(),
-  EMAIL_FROM: z.email(),
-  ENVIRONMENT: z.enum(['development', 'test', 'production']).default('production'),
-  // Comma-separated. Who gets security alerts (see src/security/alerts.js).
-  SECURITY_EMAIL: list().optional(),
-})
+import { sendEmail } from '@codingfriend1/hono-kit'
+import { readSettings } from './settings.js'
 
 /** @typedef {{ subject: string, text: string, replyTo?: string }} Message */
 
@@ -21,7 +13,7 @@ const settings = defineConfig({
  * @param {Record<string, any>} env
  */
 export function mailer(env) {
-  const { APP_NAME, EMAIL_FROM, ENVIRONMENT, SECURITY_EMAIL = [] } = settings(env)
+  const { APP_NAME, EMAIL_FROM, ENVIRONMENT, SECURITY_EMAIL = [] } = readSettings(env)
   /** @param {string} to @param {Message} message */
   const send = (to, message) => {
     if (ENVIRONMENT === 'development')

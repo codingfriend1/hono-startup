@@ -9,7 +9,7 @@ It reads like the Hono docs, because every part is ordinary Hono middleware or a
 const app = createRouter()
 
 app.use(requestId())
-app.use(config()) // validates the env into c.var.config
+app.use(config(settings)) // checks every setting in src/settings.js into c.var.config
 app.use(logger())
 app.use(secureHeaders())
 app.use(cors())
@@ -57,7 +57,8 @@ git clone https://github.com/codingfriend1/hono-startup.git my-api
 cd my-api
 npm install
 npm run setup              # name the project, pick D1 or Neon, create .dev.vars
-npm run db:migrate:local   # D1. For Neon, follow the steps setup prints.
+npm run db:migrate         # D1 (pick local). For Neon, follow the steps setup prints.
+npm run env                # check settings; offers to fill in missing secrets
 npm run dev
 ```
 
@@ -95,7 +96,7 @@ wrangler.jsonc          Cloudflare settings and bindings
 2. Add a table in `project.table.js`, using the helpers from `../db.js`.
 3. Add routes in `projects.routes.js`. For standard routes, use `crud(project, { ownedBy: 'userId' })`. For anything custom, use `createRouter()` and `createRoute()` (see the [hono-kit README](https://github.com/codingfriend1/hono-kit#crudtable-options)).
 4. Mount the routes in `src/index.js` with `.route('/projects', projects)` in the `routes` chain.
-5. Generate and apply a migration: `npm run db:generate`, then `npm run db:migrate:local`.
+5. Generate and apply a migration: `npm run db:generate`, then `npm run db:migrate`.
 
 Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['admin']` to `crud()`. Keep route chains free of `.use()`: in Hono 5, chaining after `.use()` drops the route types the client needs.
 
@@ -106,13 +107,13 @@ Roles: add `middleware: [requireRole('admin')]` to a route, or pass `auth: ['adm
 ### The first admin
 
 - **New accounts:** list the emails in `ADMIN_EMAILS` in `wrangler.jsonc`, such as `"ADMIN_EMAILS": "you@example.com"`. Those people get the admin role the first time they sign in.
-- **Existing accounts:** run `npm run make-admin -- you@example.com` for the local database, and add `--remote` for production D1. On Neon, set `DATABASE_URL` first.
+- **Existing accounts:** run `npm run user -- make-admin you@example.com`. It asks which database (local, or a deployed one) and has you type the Worker's name before changing a deployed one. On Neon, set `DATABASE_URL` first.
 
 After that, admins manage people in the admin panel at `/admin`, or through Better Auth's admin endpoints, such as `/api/auth/admin/set-role`.
 
 ### Lost passkeys
 
-Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run reset-passkeys -- you@example.com --remote` (or `npm run reset-passkeys:private` for `wrangler.private.jsonc`). It skips the audit log, like `make-admin`. Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
+Staff need a passkey for the panel, and an email code alone can't replace one. If someone loses theirs, another admin confirms it's really them, opens them under **Users**, and chooses **Reset passkeys**. That removes their passkeys, signs them out, turns email codes on, emails them, and alerts `SECURITY_EMAIL`. They then sign in with an email code and add a new passkey. If the only admin is locked out, run `npm run user -- reset-passkeys you@example.com` and pick the deployed database. It skips the audit log, like `make-admin`. Synced passkeys, such as iCloud Keychain, Google Password Manager, or 1Password, or a second passkey, make this rare.
 
 ### Staff roles
 
@@ -138,7 +139,7 @@ People download everything the app stores about them with `GET /api/account/expo
 
 ### Turning off email sign-in for an account
 
-Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code or magic-link request sends an email without a code or link that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on (through the endpoint above, or `npm run enable-email-sign-in -- them@example.com`, adding `--remote` for production D1), and the person asks for a code again. The wording of every sign-in email is in `src/emails.js`.
+Each user has an `emailSignInEnabled` flag (on by default). When it's off, email codes and magic links can't sign in to that account; passkeys still can. Requests for a code or link still answer as if one was sent, so the setting isn't revealed. A code or magic-link request sends an email without a code or link that tells the person to reply to ask for account recovery; replies go to `SUPPORT_EMAIL` (or `EMAIL_FROM` if it isn't set). To recover an account, an admin turns the flag back on (through the endpoint above, or `npm run user -- enable-email-sign-in them@example.com`), and the person asks for a code again. The wording of every sign-in email is in `src/emails.js`.
 
 - **Your own account:** `POST /api/auth/update-user` with `{ "emailSignInEnabled": false }`.
 - **Someone else's (admins):** `POST /api/auth/admin/update-user` with `{ "userId": "...", "data": { "emailSignInEnabled": false } }`.
@@ -261,17 +262,21 @@ The `callbackURL` must be on one of the `ALLOWED_ORIGINS`.
 | `AUDIT_ARCHIVE`        | R2 binding       | Optional bucket for the daily audit log archive                    |
 | `TURNSTILE_SECRET_KEY` | secret           | Required in production; protects the forms that send sign-in email |
 
-Secrets live in `.dev.vars` locally and in `wrangler secret put NAME` in production. To validate more settings, use `app.use(config({ STRIPE_KEY: z.string() }))`. After changing `wrangler.jsonc`, run `npm run types`.
+Every setting is a Zod field in `src/settings.js`, with a `.describe()` that says what it's for. `config(settings)` checks them on each request, so a bad value fails fast with a message naming it. To add one, add its field there and its value to `wrangler.jsonc` (both the top level and `env.production`).
+
+Production's secrets are listed in `secrets.required` under `env.production` in `wrangler.jsonc`, and `wrangler deploy` refuses to deploy until each is set with `wrangler secret put NAME --env production`. They aren't listed at the top level, because there `wrangler dev` would then load only those names from `.dev.vars` ([Wrangler docs](https://developers.cloudflare.com/workers/wrangler/configuration/)).
+
+`npm run env` checks one config and environment against all of this: invalid values, missing secrets, secrets left in `vars`, and example values (`example.com`, an all-zero database id) in a deployed environment. It offers to generate or set missing secrets, in `.dev.vars` or with `wrangler secret put`. `npm run deploy` runs the same check first and stops on any problem. After changing `wrangler.jsonc`, run `npm run types`.
 
 ## Deploying
 
 The top level of `wrangler.jsonc` is for local development. Production has its own settings in `env.production`, which keeps `ENVIRONMENT` at `production` so Turnstile is required and sign-in emails never print to logs.
 
 1. Set production values in `env.production` in `wrangler.jsonc`, including your D1 database's id.
-2. Add secrets: `npx wrangler secret put BETTER_AUTH_SECRET --env production` and `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`.
+2. Run `npm run env` and pick production. It lists what's missing and offers to set `BETTER_AUTH_SECRET` and `TURNSTILE_SECRET_KEY` for you.
 3. Onboard your sending domain in **Email Service** in the Cloudflare dashboard.
-4. Apply migrations: `npm run db:migrate:remote` (D1) or `DATABASE_URL=... npm run db:migrate` (Neon).
-5. `npm run deploy`. This deploys `env.production` as the Worker `hono-startup-production`.
+4. Apply migrations: `npm run db:migrate` and pick production (D1), or `DATABASE_URL=... npm run db:migrate` (Neon).
+5. `npm run deploy`. It checks the settings, asks you to type the Worker's name, and deploys `env.production` as `hono-startup-production`.
 6. Set `SECURITY_EMAIL` and `SUPPORT_EMAIL`, and set up the audit archive. The admin panel's Health page lists anything still missing. Backups, restores, and the other routines are in [docs/operations.md](docs/operations.md).
 
 ### Keeping your settings private
@@ -279,26 +284,29 @@ The top level of `wrangler.jsonc` is for local development. Production has its o
 `wrangler.jsonc` holds example values, so you can keep this repository public. Put your own in files Git ignores:
 
 - **Local settings:** add them to `.dev.vars`. In `npm run dev`, its values override `vars` with the same name, such as `APP_NAME`, `EMAIL_FROM`, `ALLOWED_ORIGINS` or `ADMIN_EMAILS`. It's never deployed.
-- **Production settings:** bindings such as the D1 `database_id` can't go in `.dev.vars`. Copy `wrangler.jsonc` to `wrangler.private.jsonc` and fill in `env.production` there. Then use the `:private` scripts, such as `npm run db:migrate:remote:private`, `npm run deploy:private`, `npm run dev:private` (to run locally with that file), and `npm run make-admin:private`. Every script that uses Wrangler names its config with `--config`, so you can always see which file it uses.
+- **Production settings:** bindings such as the D1 `database_id` can't go in `.dev.vars`. Copy `wrangler.jsonc` to `wrangler.private.jsonc` and fill in `env.production` there. Every script that uses Wrangler (`dev`, `deploy`, `db:migrate`, `env`, `user`) then asks which file and environment to use, and prints the Worker and database before it acts. To skip the question, name them: `npm run deploy -- --config private --env production` (add `--yes` in CI).
 
 ## Scripts
 
-| Script                                  | Does                                                                                                                                     |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`                           | Local server with live reload                                                                                                            |
-| `npm test`                              | Run server and admin panel unit tests                                                                                                    |
-| `npm run test:e2e`                      | Playwright test of the admin panel                                                                                                       |
-| `npm run dev:admin`                     | Admin panel with hot reload on port 9000                                                                                                 |
-| `npm run build:admin`                   | Build the admin panel into `client/dist`                                                                                                 |
-| `npm run check`                         | Lint, type check, and test                                                                                                               |
-| `npm run format`                        | Format with Prettier                                                                                                                     |
-| `npm run db:generate`                   | Create a migration from table changes                                                                                                    |
-| `npm run make-admin -- email`           | Give an existing user the admin role                                                                                                     |
-| `npm run enable-email-sign-in -- email` | Turn email sign-in back on for a user                                                                                                    |
-| `npm run reset-passkeys -- email`       | Remove a locked-out admin's passkeys                                                                                                     |
-| `npm run types`                         | Regenerate `Env` types from `wrangler.jsonc`                                                                                             |
-| `npm run deploy`                        | Build the admin panel and deploy production                                                                                              |
-| `npm run <script>:private`              | `dev`, `db:migrate:local`, `db:migrate:remote`, `make-admin`, `enable-email-sign-in`, and `reset-passkeys` with `wrangler.private.jsonc` |
+| Script                                       | Does                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `npm run dev`                                | Local server with live reload                                         |
+| `npm run env`                                | Check settings and secrets for one environment, and offer to fix them |
+| `npm test`                                   | Run server and admin panel unit tests                                 |
+| `npm run test:e2e`                           | Playwright test of the admin panel                                    |
+| `npm run dev:admin`                          | Admin panel with hot reload on port 9000                              |
+| `npm run build:admin`                        | Build the admin panel into `client/dist`                              |
+| `npm run check`                              | Lint, type check, and test                                            |
+| `npm run format`                             | Format with Prettier                                                  |
+| `npm run db:generate`                        | Create a migration from table changes                                 |
+| `npm run db:migrate`                         | Apply migrations to the local or a deployed database                  |
+| `npm run user -- make-admin email`           | Give an existing user the admin role                                  |
+| `npm run user -- enable-email-sign-in email` | Turn email sign-in back on for a user                                 |
+| `npm run user -- reset-passkeys email`       | Remove a locked-out admin's passkeys                                  |
+| `npm run types`                              | Regenerate `Env` types from `wrangler.jsonc`                          |
+| `npm run deploy`                             | Check settings, build the admin panel, and deploy                     |
+
+Scripts that use Wrangler ask which config and environment when you have more than one, unless `--config` and `--env` name them. Before changing a deployed Worker or database they ask you to type its name (`--yes` skips that, for CI).
 
 ## Adding more later
 

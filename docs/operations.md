@@ -17,7 +17,7 @@ Set `SECURITY_EMAIL` to the people who respond to security events, comma-separat
 
 Alerts with the same cause are sent once an hour (once a week for access reviews). Each one is recorded in the audit log as `alert <kind>`, even when `SECURITY_EMAIL` isn't set.
 
-`npm run make-admin` changes the database directly, so it sends no alert and leaves no audit entry. Use it only for the first admin, then use the role menu in the panel. `npm run reset-passkeys` is the same: only for the last admin when they're locked out, and otherwise use Reset passkeys in the panel.
+`npm run user -- make-admin` changes the database directly, so it sends no alert and leaves no audit entry. Use it only for the first admin, then use the role menu in the panel. `npm run user -- reset-passkeys` is the same: only for the last admin when they're locked out, and otherwise use Reset passkeys in the panel.
 
 ## Access review
 

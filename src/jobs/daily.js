@@ -12,21 +12,16 @@
  * shows as failed in the Cloudflare dashboard too. Try it locally with
  * `npm run dev -- --test-scheduled`, then open http://localhost:8787/__scheduled.
  */
-import { createLogger, defineConfig, serializeError } from '@codingfriend1/hono-kit'
-import { z } from 'zod'
+import { createLogger, serializeError } from '@codingfriend1/hono-kit'
+import { readSettings } from '../settings.js'
 import { adapter } from '../db.js'
+import { relations } from '../relations.js'
 import { recordAudit } from '../audit/audit.js'
 import { archiveAuditLog } from '../audit/archive.js'
 import { purgeExpired } from '../retention/purge.js'
 import { remindAccessReview } from '../admin/access-review.js'
 
 export const DAILY_ACTION = 'cron daily'
-
-const settings = defineConfig({
-  AUDIT_LOG_DAYS: z.coerce.number().int().min(1).default(365),
-  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
-  ENVIRONMENT: z.enum(['development', 'test', 'production']).default('production'),
-})
 
 const source = { method: 'CRON', path: 'daily' }
 
@@ -38,7 +33,7 @@ const source = { method: 'CRON', path: 'daily' }
  * @param {{ now?: Date, logger?: ReturnType<typeof createLogger> }} [options]
  */
 export async function runDailySteps(db, env, { now = new Date(), logger } = {}) {
-  const { AUDIT_LOG_DAYS } = settings(env)
+  const { AUDIT_LOG_DAYS } = readSettings(env)
   /** @type {Record<string, unknown>} */
   const results = {}
   /** @type {Record<string, string>} */
@@ -79,7 +74,7 @@ export async function runDailySteps(db, env, { now = new Date(), logger } = {}) 
  * @param {Record<string, any>} env The Worker's env.
  */
 export async function runDaily(env) {
-  const { LOG_LEVEL, ENVIRONMENT } = settings(env)
+  const { LOG_LEVEL, ENVIRONMENT } = readSettings(env)
   const logger = createLogger(
     LOG_LEVEL,
     { job: 'daily' },
@@ -87,7 +82,7 @@ export async function runDaily(env) {
       format: ENVIRONMENT === 'development' ? 'pretty' : 'json',
     },
   )
-  const { db, close } = await adapter().connect(env)
+  const { db, close } = await adapter({ relations }).connect(env)
   try {
     const { results, errors } = await runDailySteps(db, env, { logger })
     logger.info('daily job done', results)

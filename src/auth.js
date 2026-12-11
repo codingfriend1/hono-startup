@@ -4,63 +4,30 @@
  * https://www.better-auth.com/docs/reference/options
  */
 import { betterAuth } from 'better-auth'
-import {
-  APIError,
-  createAuthMiddleware,
-  freshSessionMiddleware,
-  getSessionFromCtx,
-  isAPIError,
-} from 'better-auth/api'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
 import { emailOTP } from 'better-auth/plugins/email-otp'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { openAPI } from 'better-auth/plugins/open-api'
 import { passkey } from '@better-auth/passkey'
-import { authDatabase, defineConfig, list } from '@codingfriend1/hono-kit'
-import { z } from 'zod'
+import { authDatabase } from '@codingfriend1/hono-kit'
+import { readSettings } from './settings.js'
 import * as emails from './emails.js'
 import { auditAuthEvent } from './audit/audit.js'
+import { SIGN_IN_METHODS } from './admin/policy.js'
 import {
-  SIGN_IN_METHODS,
-  adminSessionProblem,
-  needsSudo,
-  passkeyChangeProblem,
-  staffTargetProblem,
-} from './admin/policy.js'
+  countFirstPasskeyAsSignIn,
+  emailSignInAllowed,
+  guardAdminEndpoint,
+  guardEmailChange,
+  guardEmailSignInSetting,
+  guardPasskeyChange,
+} from './auth.hooks.js'
 import { STAFF_ROLES, ac, grantsStaff, roles } from './admin/roles.js'
 import { mailer } from './mail.js'
 import { fromRequest, raiseAlert } from './security/alerts.js'
-import { newStaffAlert, notifyAfter, rememberBefore } from './security/notices.js'
-
-const secrets = defineConfig({
-  BETTER_AUTH_SECRET: z.string().min(32, 'Use at least 32 random characters'),
-  EMAIL_FROM: z.email(),
-  TURNSTILE_SECRET_KEY: z.string().optional(),
-  // Comma-separated. These people become admins when their account is created.
-  ADMIN_EMAILS: list().optional(),
-  // Where replies to account recovery emails go. Defaults to EMAIL_FROM, so set it if that
-  // address isn't read.
-  SUPPORT_EMAIL: z.email().optional(),
-})
-
-/**
- * Whether email codes and magic links may sign in to this user. New users may.
- *
- * @param {Record<string, unknown> | null | undefined} user
- */
-const emailSignInAllowed = (user) => user?.emailSignInEnabled !== false
-
-const changeEmailPaths = ['/email-otp/request-email-change', '/email-otp/change-email']
-const passkeyChangePaths = [
-  '/passkey/generate-register-options',
-  '/passkey/verify-registration',
-  '/passkey/delete-passkey',
-]
-
-/** @param {{ code: string, message: string }} problem */
-const forbidden = ({ code, message }) =>
-  APIError.fromStatus('FORBIDDEN', { code: code.toUpperCase().replaceAll('-', '_'), message })
+import { newStaffAlert, notifyAfter } from './security/notices.js'
 
 /** @typedef {{ context: { internalAdapter: { findUserByEmail: (email: string) => Promise<{ user: Record<string, unknown> } | null> } } }} AuthContext */
 
@@ -70,14 +37,17 @@ const forbidden = ({ code, message }) =>
  * @param {import('hono').Context} c
  */
 export function createAuth(c) {
-  const { APP_NAME, APP_URL, ALLOWED_ORIGINS, ENVIRONMENT } = c.var.config
   const {
+    APP_NAME,
+    APP_URL,
+    ALLOWED_ORIGINS,
+    ENVIRONMENT,
     BETTER_AUTH_SECRET,
     EMAIL_FROM,
     TURNSTILE_SECRET_KEY,
     ADMIN_EMAILS = [],
     SUPPORT_EMAIL = EMAIL_FROM,
-  } = secrets(c.env)
+  } = readSettings(c.env)
   const admins = ADMIN_EMAILS.map((email) => email.toLowerCase())
   if (ENVIRONMENT === 'production' && !TURNSTILE_SECRET_KEY) {
     throw new Error('TURNSTILE_SECRET_KEY is required in production')
@@ -150,91 +120,16 @@ export function createAuth(c) {
       },
     },
     hooks: {
-      // Changing email needs a recent sign-in (within session.freshAge, which Better Auth
-      // defaults to 1 day). Otherwise it fails with SESSION_NOT_FRESH, and the client should
-      // have the person sign in again first.
+      // Rules for email changes, admin endpoints, passkeys, and the email sign-in setting.
+      // Each is a named function in auth.hooks.js that acts only on its own endpoints.
       before: createAuthMiddleware(async (ctx) => {
-        if (changeEmailPaths.includes(ctx.path)) await freshSessionMiddleware(ctx)
-        // Admin endpoints need a passkey sign-in, and changes a recent one. See src/admin/policy.js.
-        // The admin plugin checks the role itself.
-        if (ctx.path.startsWith('/admin/')) {
-          const current = await getSessionFromCtx(ctx)
-          if (!current) return // the admin plugin answers 401
-          const problem = adminSessionProblem(current.session, { sudo: needsSudo(ctx.path) })
-          if (problem) throw forbidden(problem)
-          // Only admins change staff accounts. The admin plugin checks the rest of each role.
-          const targetId = ctx.body?.userId
-          if (needsSudo(ctx.path) && typeof targetId === 'string') {
-            const target = await ctx.context.internalAdapter.findUserById(targetId)
-            const denied = staffTargetProblem(
-              /** @type {any} */ (current.user),
-              /** @type {any} */ (target),
-            )
-            if (denied) throw forbidden(denied)
-          }
-          await rememberBefore(c, ctx, /** @type {any} */ (current.user))
-        }
-        if (ctx.path === '/email-otp/change-email') {
-          const current = await getSessionFromCtx(ctx)
-          if (current) await rememberBefore(c, ctx, /** @type {any} */ (current.user))
-        }
-        /** @param {string} userId */
-        const countPasskeys = (userId) =>
-          ctx.context.adapter.count({
-            model: 'passkey',
-            where: [{ field: 'userId', value: userId }],
-          })
-        if (passkeyChangePaths.includes(ctx.path)) {
-          const current = await getSessionFromCtx(ctx)
-          if (!current) return
-          const passkeys = await countPasskeys(current.user.id)
-          const problem = passkeyChangeProblem(current.user, current.session, passkeys)
-          if (problem) throw forbidden(problem)
-          // With email sign-in off, passkeys are the only way in: keep at least one.
-          if (
-            ctx.path === '/passkey/delete-passkey' &&
-            !emailSignInAllowed(current.user) &&
-            passkeys <= 1
-          ) {
-            throw APIError.fromStatus('BAD_REQUEST', {
-              code: 'LAST_PASSKEY',
-              message: 'Add another passkey or turn email sign-in back on first',
-            })
-          }
-        }
-        // People change their own email sign-in setting with a recent sign-in, and turn it
-        // off only once they have a passkey. Admins change anyone's with /admin/update-user.
-        if (ctx.path === '/update-user' && ctx.body?.emailSignInEnabled !== undefined) {
-          await freshSessionMiddleware(ctx)
-          const current = await getSessionFromCtx(ctx)
-          if (current && ctx.body.emailSignInEnabled === false) {
-            if ((await countPasskeys(current.user.id)) === 0) {
-              throw APIError.fromStatus('BAD_REQUEST', {
-                code: 'PASSKEY_REQUIRED',
-                message: 'Add a passkey before turning off email sign-in',
-              })
-            }
-          }
-        }
+        await guardEmailChange(c, ctx)
+        await guardAdminEndpoint(c, ctx)
+        await guardPasskeyChange(ctx)
+        await guardEmailSignInSetting(ctx)
       }),
       after: createAuthMiddleware(async (ctx) => {
-        // Making your first passkey counts as signing in with it, so new staff don't get a
-        // second passkey prompt right after the first. It's as strong as the usual path (email
-        // code, add a passkey, sign in with it); later passkeys need a passkey sign-in anyway.
-        if (ctx.path === '/passkey/verify-registration' && !isAPIError(ctx.context.returned)) {
-          const current = await getSessionFromCtx(ctx)
-          if (current && current.session.signInMethod !== 'passkey') {
-            const passkeys = await ctx.context.adapter.count({
-              model: 'passkey',
-              where: [{ field: 'userId', value: current.user.id }],
-            })
-            if (passkeys === 1) {
-              await ctx.context.internalAdapter.updateSession(current.session.token, {
-                signInMethod: 'passkey',
-              })
-            }
-          }
-        }
+        await countFirstPasskeyAsSignIn(ctx)
         // Records every sign-in, failure, account change, and admin action. See src/audit.
         await auditAuthEvent(c, ctx)
         // Tells people about changes to their account, and the security contact about
@@ -247,7 +142,7 @@ export function createAuth(c) {
         create: {
           // The first admin: anyone in ADMIN_EMAILS gets the admin role when they first sign in.
           // Safe because every sign-in method here proves the person owns the email.
-          // For users who already exist, run `npm run make-admin -- email`.
+          // For users who already exist, run `npm run user -- make-admin email`.
           before: async (user) =>
             admins.includes(user.email.toLowerCase())
               ? { data: { ...user, role: 'admin' } }
