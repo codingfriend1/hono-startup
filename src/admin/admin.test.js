@@ -133,7 +133,8 @@ describe('GET /api/admin/users/:id', () => {
     await request('/api/auth/sign-in/email-otp', {
       method: 'POST',
       headers: json,
-      body: JSON.stringify({ email: 'ada@example.com', otp: '000000' }),
+      // Another case than the account's, which still counts as an attempt on it.
+      body: JSON.stringify({ email: 'ADA@example.com', otp: '000000' }),
     })
     const ada = await body(await get(`/api/admin/users/${idOf('ada@example.com')}`))
     expect(ada.passkeyList).toMatchObject([{ name: 'Test key', backedUp: true }])

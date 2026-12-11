@@ -26,6 +26,7 @@ describe('audit log', () => {
     expect(success.actorId).toBeTruthy()
     expect(failure).toMatchObject({ outcome: 'failure', actorId: null })
     expect(failure.details).toEqual({ email: 'person@example.com' })
+    expect(failure.email).toBe('person@example.com')
     expect(JSON.stringify(rows)).not.toContain('000000')
     expect(find(rows, 'auth /get-session')).toHaveLength(0)
   })

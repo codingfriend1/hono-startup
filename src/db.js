@@ -13,6 +13,7 @@ import {
   timestamps,
   index,
 } from '@codingfriend1/hono-kit/d1'
+import { sql } from 'drizzle-orm'
 
 export * from '@codingfriend1/hono-kit/d1'
 
@@ -61,3 +62,24 @@ export const session = table(
 
 /** The kit's adapter, with the user and session tables above. */
 export const adapter = () => ({ ...kitAdapter(), tables: { ...authTables, user, session } })
+
+/** `text` with LIKE's wildcards escaped, for use with `escape '\\'`. @param {string} text */
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&')
+
+/**
+ * SQL: the column contains `text`, ignoring case.
+ *
+ * @param {import('drizzle-orm').AnyColumn | import('drizzle-orm').SQL} column
+ * @param {string} text
+ */
+export const contains = (column, text) =>
+  sql`lower(${column}) like ${`%${escapeLike(text.toLowerCase())}%`} escape '\\'`
+
+/**
+ * SQL: the column starts with `text`, case and all.
+ *
+ * @param {import('drizzle-orm').AnyColumn | import('drizzle-orm').SQL} column
+ * @param {string} text
+ */
+export const startsWith = (column, text) =>
+  sql`${column} like ${`${escapeLike(text)}%`} escape '\\'`

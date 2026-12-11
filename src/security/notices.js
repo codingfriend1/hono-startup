@@ -15,17 +15,12 @@
 import { and, eq, gte, inArray, ne, or, isNull } from 'drizzle-orm'
 import { serializeError } from '@codingfriend1/hono-kit'
 import { auditLog } from '../audit/audit-log.table.js'
-import { authOutcome } from '../audit/audit.js'
+import { SIGN_IN_ACTIONS, authOutcome } from '../audit/audit.js'
 import { user } from '../db.js'
 import { grantsStaff } from '../admin/roles.js'
 import * as emails from '../emails.js'
-import {
-  SIGN_IN_ACTIONS,
-  checkBulkDeletes,
-  checkFailedSignIns,
-  fromRequest,
-  raiseAlert,
-} from './alerts.js'
+import { DAY, ago } from '../time.js'
+import { checkBulkDeletes, checkFailedSignIns, fromRequest, raiseAlert } from './alerts.js'
 
 /** How far back a browser and system count as known. */
 export const DEVICE_DAYS = 90
@@ -67,7 +62,7 @@ export function deviceName(userAgent) {
  * @param {{ userId: string, userAgent: string | null, requestId: string | null }} signIn
  */
 export async function isNewDevice(db, { userId, userAgent, requestId }) {
-  const since = new Date(Date.now() - DEVICE_DAYS * 24 * 60 * 60_000)
+  const since = ago(DEVICE_DAYS * DAY)
   const earlier = await db
     .select({ userAgent: auditLog.userAgent })
     .from(auditLog)

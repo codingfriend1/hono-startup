@@ -20,8 +20,10 @@ import {
   sql,
 } from 'drizzle-orm'
 import { createRouter, problems } from '@codingfriend1/hono-kit'
-import { passkey, session, user } from '../db.js'
+import { contains, passkey, session, user } from '../db.js'
 import { auditLog } from '../audit/audit-log.table.js'
+import { SIGN_IN_ACTIONS } from '../audit/audit.js'
+import { DAY, ago } from '../time.js'
 import { SUDO_MINUTES, requireStaff } from './policy.js'
 import { STAFF_ROLES, can, withRole } from './roles.js'
 import { exportUserData } from '../account/export.js'
@@ -29,12 +31,6 @@ import { DataExport } from '../account/account.routes.js'
 import { mailer } from '../mail.js'
 import * as emails from '../emails.js'
 import { fromRequest, raiseAlert } from '../security/alerts.js'
-
-const SIGN_IN_ACTIONS = [
-  'auth /sign-in/email-otp',
-  'auth /passkey/verify-authentication',
-  'auth /magic-link/verify',
-]
 
 const UserSummary = z
   .object({
@@ -290,14 +286,8 @@ export const adminRoutes = createRouter()
   )
   .openapi(listUsers, async (c) => {
     const { q, role, status, emailSignIn, sort, order, limit, offset } = c.req.valid('query')
-    const pattern = q ? `%${q.toLowerCase().replace(/[\\%_]/g, '\\$&')}%` : undefined
     const filter = and(
-      pattern
-        ? or(
-            like(sql`lower(${user.email})`, sql`${pattern} escape '\\'`),
-            like(sql`lower(${user.name})`, sql`${pattern} escape '\\'`),
-          )
-        : undefined,
+      q ? or(contains(user.email, q), contains(user.name, q)) : undefined,
       role === 'staff' ? withRole(STAFF_ROLES) : undefined,
       role && role !== 'staff' && role !== 'user' ? withRole([role]) : undefined,
       role === 'user' ? sql`not ${withRole(STAFF_ROLES)}` : undefined,
@@ -325,9 +315,9 @@ export const adminRoutes = createRouter()
       .from(user)
       .where(eq(user.id, id))
     if (!row) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
-    const month = new Date(Date.now() - 30 * 24 * 60 * 60_000)
+    const month = ago(30 * DAY)
     const signIn = inArray(auditLog.action, SIGN_IN_ACTIONS)
-    const attempted = sql`cast(${auditLog.details} as text) like ${`%"email":${JSON.stringify(row.email)}%`}`
+    const attempted = eq(auditLog.email, row.email.toLowerCase())
     const [passkeys, sessions, [last], [recent], [failed]] = await Promise.all([
       c.var.db
         .select()
@@ -411,12 +401,14 @@ export const adminRoutes = createRouter()
     const db = c.var.db
     const [target] = await db.select().from(user).where(eq(user.id, id)).limit(1)
     if (!target) throw problems.create('NOT_FOUND', { detail: 'No user has this id' })
+    // In this order, so a failure partway leaves the account usable and a retry finishes it:
+    // email sign-in goes on before the passkeys it would replace are removed.
+    await db.update(user).set({ emailSignInEnabled: true }).where(eq(user.id, id))
+    await db.delete(session).where(eq(session.userId, id))
     const removed = await db
       .delete(passkey)
       .where(eq(passkey.userId, id))
       .returning({ id: passkey.id })
-    await db.delete(session).where(eq(session.userId, id))
-    await db.update(user).set({ emailSignInEnabled: true }).where(eq(user.id, id))
 
     const { send, appName } = mailer(/** @type {Record<string, any>} */ (c.env))
     await send(target.email, emails.passkeysReset({ appName }))
@@ -435,8 +427,8 @@ export const adminRoutes = createRouter()
   })
   .openapi(stats, async (c) => {
     const db = c.var.db
-    const day = new Date(Date.now() - 24 * 60 * 60_000)
-    const week = new Date(Date.now() - 7 * 24 * 60 * 60_000)
+    const day = ago(DAY)
+    const week = ago(7 * DAY)
     /** @param {import('drizzle-orm').SQL | undefined} where */
     const users = async (where) => (await db.select({ n: count() }).from(user).where(where))[0].n
     /** @param {import('drizzle-orm').SQL | undefined} where */

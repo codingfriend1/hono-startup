@@ -9,6 +9,7 @@ import { auditLog } from '../audit/audit-log.table.js'
 import { requireStaff } from '../admin/policy.js'
 import { DAILY_ACTION } from '../jobs/daily.js'
 import { MIGRATIONS } from './migrations.js'
+import { HOUR } from '../time.js'
 import pkg from '../../package.json' with { type: 'json' }
 
 const Check = z.object({
@@ -79,7 +80,7 @@ export const healthRoutes = createRouter().openapi(
       .orderBy(desc(auditLog.createdAt))
       .limit(1)
     const meta = env.CF_VERSION_METADATA
-    const late = !daily || Date.now() - daily.createdAt.getTime() > LATE_HOURS * 60 * 60_000
+    const late = !daily || Date.now() - daily.createdAt.getTime() > LATE_HOURS * HOUR
     const list = (/** @type {unknown} */ value) =>
       String(value ?? '')
         .split(',')

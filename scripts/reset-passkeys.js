@@ -32,10 +32,11 @@ if (!email || !/^[^\s@'"]+@[^\s@'"]+$/.test(email)) {
 
 // The email is checked above to contain no quotes.
 const who = `(select id from "user" where lower(email) = '${email}')`
+// Email sign-in goes on first, so a failure partway never leaves the account with no way in.
 const statements = [
-  `delete from passkey where user_id = ${who}`,
-  `delete from session where user_id = ${who}`,
   `update "user" set email_sign_in_enabled = 1 where lower(email) = '${email}' returning id`,
+  `delete from session where user_id = ${who}`,
+  `delete from passkey where user_id = ${who}`,
 ]
 
 const usesD1 = readFileSync(values.config ?? 'wrangler.jsonc', 'utf8').includes('"d1_databases"')
@@ -66,7 +67,7 @@ function inD1() {
     { encoding: 'utf8' },
   )
   const results = JSON.parse(output)
-  return results.at(-1).results.length > 0
+  return results[0].results.length > 0
 }
 
 async function inPostgres() {
@@ -77,9 +78,9 @@ async function inPostgres() {
   await client.connect()
   try {
     await client.query('begin')
-    await client.query(statements[0])
+    const result = await client.query(statements[0].replace('= 1', '= true'))
     await client.query(statements[1])
-    const result = await client.query(statements[2].replace('= 1', '= true'))
+    await client.query(statements[2])
     await client.query('commit')
     return result.rowCount > 0
   } finally {

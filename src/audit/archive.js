@@ -12,8 +12,7 @@
  */
 import { and, asc, gte, lt } from 'drizzle-orm'
 import { auditLog } from './audit-log.table.js'
-
-const DAY = 24 * 60 * 60_000
+import { DAY } from '../time.js'
 
 /** How many finished days the job looks back over, to fill gaps after a failed run. */
 export const ARCHIVE_DAYS_BACK = 7

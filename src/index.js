@@ -38,6 +38,8 @@ app.use(database(adapter()))
 app.use(auth(createAuth)) // your Better Auth setup in auth.js
 app.use(auditTrail()) // records who did what; see src/audit
 app.use('/notes/*', rateLimit())
+app.use('/api/account/*', rateLimit())
+app.use('/api/admin/*', rateLimit())
 
 // Chained so the `hc` client gets each route's types.
 export const routes = app
