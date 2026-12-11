@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ageSessions, codeFrom, signUp } from './helpers.js'
+import { ageSessions, codeFrom, linkFrom, signUp } from './helpers.js'
 
 /**
  * The admin journey end to end: first sign-in with an email code, adding a passkey, then
@@ -107,6 +107,24 @@ test('an admin signs in with a passkey, bans and unbans someone, and audits it',
   await page.getByRole('link', { name: 'Health' }).click()
   await expect(page.getByText('Security alerts')).toBeVisible()
   await expect(page.getByText('Database migrations')).toBeVisible()
+
+  // Deleting your own account is confirmed by email: you stay signed in until you open the
+  // link, which deletes the account and returns to sign-in.
+  await page.goto('/admin/account')
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  const link = await linkFrom('admin@example.com', () =>
+    page.getByRole('button', { name: 'Yes, delete account' }).click(),
+  )
+  await expect(page.getByText('Check your email.')).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/account/)
+  await page.goto(link)
+  await expect(page).toHaveURL(/\/admin\/sign-in/)
+  const after = await request.get('/api/auth/get-session', {
+    headers: {
+      cookie: (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; '),
+    },
+  })
+  expect(await after.json()).toBeNull()
 })
 
 test("someone who isn't an admin can't get in", async ({ page, request }) => {
