@@ -29,6 +29,29 @@ export async function codeFrom(email, send) {
 }
 
 /**
+ * Does something that emails a link, then returns the first link in that email.
+ *
+ * @param {string} email
+ * @param {() => Promise<unknown>} send
+ */
+export async function linkFrom(email, send) {
+  const start = log().length
+  await send()
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const sent = [
+      ...log()
+        .slice(start)
+        .matchAll(/^To: (\S+)[\s\S]*?^Text: (\S+)$/gm),
+    ]
+    const file = sent.find(([, to]) => to === email)?.[2]
+    const link = file && readFileSync(file, 'utf8').match(/https?:\/\/\S+/)?.[0]
+    if (link) return link
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error(`No link was emailed to ${email}`)
+}
+
+/**
  * Signs someone in through the API, as their own app would, so the panel has people to
  * manage. A wrong code first, when asked, so there's a failed attempt on record.
  *

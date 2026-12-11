@@ -41,5 +41,13 @@ export default defineBetterAuth({
     'signIn.title': 'Sign in to Admin',
     ADMIN_PASSKEY_REQUIRED: 'Admin access needs a passkey. Sign in with yours to continue.',
     SESSION_NOT_FRESH: 'Confirm with your passkey to make this change.',
+    // The download starts right away (onDataExportRequest above); nothing is emailed.
+    'dataExport.body':
+      'Download a copy of everything this app stores about you: your account, passkeys, sessions, and activity.',
+    'dataExport.submit': 'Download',
+    'dataExport.done': 'Your download has started.',
+    // Deleting is confirmed by email (see user.deleteUser in src/auth.js).
+    'deleteAccount.body':
+      "We'll email you a link to confirm. Opening it, on this device, permanently deletes your account. The audit log keeps its record.",
   },
 })
