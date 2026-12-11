@@ -35,9 +35,8 @@ test('an admin signs in with a passkey, bans and unbans someone, and audits it',
   )
   // A full code submits itself.
   await page.getByRole('textbox', { name: 'Passcode' }).fill(adminCode)
+  // Making the first passkey counts as signing in with it: no second prompt.
   await page.getByRole('button', { name: 'Create passkey' }).click()
-  await expect(page.getByRole('heading', { name: 'Use your passkey' })).toBeVisible()
-  await page.getByRole('button', { name: 'Use passkey' }).click()
 
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
   await expect(page.getByText('3 accounts')).toBeVisible()

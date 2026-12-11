@@ -22,6 +22,9 @@ export default function () {
     // Signed out or not staff: the extension's guard sends them on.
     if (!auth.isAuthenticated || !auth.hasRole([...STAFF_ROLES])) return true
     if (auth.session?.signInMethod !== 'passkey') {
+      // Making a first passkey upgrades the session on the server, so check before asking.
+      await auth.refresh()
+      if (auth.session?.signInMethod === 'passkey') return true
       return { name: 'verify', query: { redirect: to.fullPath } }
     }
     return true

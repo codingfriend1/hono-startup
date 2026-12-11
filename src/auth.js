@@ -9,6 +9,7 @@ import {
   createAuthMiddleware,
   freshSessionMiddleware,
   getSessionFromCtx,
+  isAPIError,
 } from 'better-auth/api'
 import { admin } from 'better-auth/plugins/admin'
 import { captcha } from 'better-auth/plugins/captcha'
@@ -217,6 +218,23 @@ export function createAuth(c) {
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
+        // Making your first passkey counts as signing in with it, so new staff don't get a
+        // second passkey prompt right after the first. It's as strong as the usual path (email
+        // code, add a passkey, sign in with it); later passkeys need a passkey sign-in anyway.
+        if (ctx.path === '/passkey/verify-registration' && !isAPIError(ctx.context.returned)) {
+          const current = await getSessionFromCtx(ctx)
+          if (current && current.session.signInMethod !== 'passkey') {
+            const passkeys = await ctx.context.adapter.count({
+              model: 'passkey',
+              where: [{ field: 'userId', value: current.user.id }],
+            })
+            if (passkeys === 1) {
+              await ctx.context.internalAdapter.updateSession(current.session.token, {
+                signInMethod: 'passkey',
+              })
+            }
+          }
+        }
         // Records every sign-in, failure, account change, and admin action. See src/audit.
         await auditAuthEvent(c, ctx)
         // Tells people about changes to their account, and the security contact about
