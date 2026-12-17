@@ -14,13 +14,13 @@
   "dependencies": {
     "@quasar/extras": "^2.1.0",
     "@vueuse/core": "^15.1.0",
-    "hono": "^5.0.0",
+    "hono": "^5.0.3",
     "pinia": "^4.1.0",
     "quasar": "^2.36.0",
     "quasar-app-extension-better-auth-quasar": "^0.2.1",
     "temporal-polyfill": "^1.0.9",
     "vue": "^3.5.47",
-    "vue-router": "^5.7.0"
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@quasar/app-vite": "^3.10.4",
